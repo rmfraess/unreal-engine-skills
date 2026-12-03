@@ -272,6 +272,23 @@ static UTexture* LoadTexture_Internal(const FString& Path);
 
 Source: `Runtime/CoreUObject/Public/UObject/ObjectMacros.h:1285`.
 
+### `meta = (PythonReadWrite)` / `(PythonReadOnly)` — a property for scripts only (UE 5.9)
+
+A bare `UPROPERTY()` is serialized but Python cannot see it (`Failed to find property`). When
+a builder script must fill data that should not appear in the Details panel or in Blueprint
+(large baked arrays on a data asset), tag it instead of adding `EditAnywhere`:
+
+```cpp
+UPROPERTY(meta = (PythonReadWrite)) TArray<double> Coefficients;
+// Python: asset.coefficients = values      (assign and read it as an attribute)
+```
+
+Recompile and restart the editor before the script can see it. A numpy array must be
+converted first (`.tolist()`; a 0-d array's `.tolist()` is a scalar, pass it through `int()` /
+`float()`). Source:
+`Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyGenUtil.cpp`
+(the `PythonReadWrite` metadata key).
+
 ---
 
 ## Version notes
@@ -303,6 +320,12 @@ Source: `Runtime/CoreUObject/Public/UObject/ObjectMacros.h:1285`.
   `enter_progress_frame` to keep the editor responsive and allow cancellation.
 - **Forgetting to save** — call `EAS->SaveAsset()` or the Python equivalent; unsaved
   changes to assets are lost when the editor closes.
+- **A builder script that fails midway leaves an unsaved asset in memory** — the next run's
+  "already exists" check then returns the half-built object. Build on a transient duplicate
+  (`SystemLibrary.duplicate_object` into `/Engine/Transient`) and publish with
+  `AssetTools.duplicate_asset` only once every step passed. To clear a stray one, confirm the
+  file is not on disk, delete the in-memory asset, and check the dirty-package list is empty
+  before rerunning.
 - **Script-saved assets go dirty when the Content Browser first shows them** — the browser
   renders a missing thumbnail into each package and marks it, so a batch saved by script
   shows up as unsaved later and invites a blind Save All. After a scripted batch save, show the

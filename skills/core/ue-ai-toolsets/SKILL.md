@@ -21,6 +21,7 @@ agent loads on demand). Everything below was read in the 5.9 source; it is all `
 - You want to give agents project-specific tools (C++ or Python) or project-specific instructions (skills).
 - A tool or skill does not appear, a toolset name is "not found", or a cook fails on a toolset package.
 - You are deciding which AI plugins may be enabled in a project that also ships a game (Win64, Wasm).
+- Two or more agents, or two editor processes, should work on one project at the same time.
 
 ## Mental model
 
@@ -80,6 +81,17 @@ Settings, `DefaultGame.ini`):
 [/Script/ModelContextProtocol.ModelContextProtocolProjectSettings]
 Instructions=Before guessing an Unreal API, call AgentSkillToolset ListSkills and load the matching skill.
 ```
+
+## Several agents or editors at once
+
+- Tool calls from every connected client run one at a time on the game thread, so a queue in front of the
+  server solves nothing. The contended thing is state between calls (open level, viewport, selection, undo,
+  Play session, dirty packages): protect the whole task with ownership, not the single call.
+- Measure per-process GPU memory before recommending a second editor; VRAM usually runs out before RAM.
+- An agent that does not own the world never loads a level, starts Play or saves all dirty packages.
+
+Flags for a second editor, the measurement commands, viewport-free capture and the rules in full:
+[concurrent agents and editors](references/concurrent-agents-and-editors.md).
 
 ## Writing a toolset in C++
 

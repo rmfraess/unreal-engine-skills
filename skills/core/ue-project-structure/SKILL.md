@@ -25,6 +25,10 @@ the wrong config file, or losing work across machines.
 - Debugging "opens with wrong engine version", "stale generated headers", or
   "config value not applying".
 
+## Placing a harness benchmark project
+
+For a new harness baseline, start with a dedicated Unreal lab rather than copying an existing game or its plugins. Recommend a sibling repository when the lab must reset independently of the harness. Keep the `.uproject`, maps, test pawn and project settings in the lab; keep the reusable editor bridge, benchmark briefs and scoring scripts in the harness. Pin the lab revision in each run record instead of introducing a submodule just to locate the project.
+
 ## Folder layout
 
 ```

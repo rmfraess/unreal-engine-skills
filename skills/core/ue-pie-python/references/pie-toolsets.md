@@ -76,6 +76,10 @@ with open(r"C:/tmp/shot_01.png", "wb") as f:
 r"C:/tmp/shot_01.png"
 ```
 
+## Checking a corrective across automatic LOD switches
+
+Use the player zoom on a held pose, logging actual component LOD, source curve and applied weight. Compare settled geometry at zero/full weight separately from consecutive video frames crossing the boundary in both directions. If a fold flashes on re-entry, alternate the normal driver with a held valid weight on the *same pose* across repeated crossings. A clean held control narrows the issue to weight availability/timing; it does not prove a stale weight is safe when the character moves out of range.
+
 ## Held range-of-motion poses
 
 1. With MetaHuman optional content installed, load `/MetaHumanCharacter/Optional/Animation/TemplateAnimations/Technical_Loops/BodyROM/mhc_body_rom_body`. Sample `unreal.AnimationLibrary.get_bone_pose_for_time(seq, 'neck_01', t, False)` across `seq.get_play_length()` to choose neutral and contrasting poses; named curves alone do not establish motion.

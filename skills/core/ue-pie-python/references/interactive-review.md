@@ -1,0 +1,7 @@
+# Handing a disposable PIE character to a reviewer
+
+A camera aimed at a scripted copy does not make that copy playable. Spawn the player class at a clear offset with collision and normal movement enabled. If an existing deformer harness checks that the original pawn is still possessed, attach under that guard *before* calling `possess(copy)`. Then verify `get_controlled_pawn() == get_view_target() == copy` and that the original mesh/deformer was not changed. On setup failure, return possession, view and control rotation before destroying the owned copy.
+
+Exercise a mapped movement action through `InputToolset.InputToolset.ApplyInput`; compare the displacement of both pawns. Exercise zoom and any replay key, then check the montage actually advanced and the face is visible in the game viewport. For a render-only correction, confirm the GPU output differs from the recipient input, not just that an instance is bound. Donor and recipient vertex counts can legitimately differ; validate each against its own expected extent.
+
+Keep review keys and tick callbacks session-only. `EditorUtilitySubsystem.on_end_pie` needs a callable with one explicit `is_simulating` parameter; a `*args` callable is rejected. Drop PIE references and unregister only your own callbacks. Say whether the reviewer should press Play or click an already running viewport, and whether Stop discards the setup.

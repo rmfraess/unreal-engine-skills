@@ -35,6 +35,17 @@ Scale motion blur with the same mapping: the camera's `PostProcessSettings.Motio
 0.5 at the default distance. Close up, swinging limbs cross much of the screen and smear at
 the default amount; wide shots stay as before.
 
+## Checking multi-mesh deformers through distance changes
+
+- Put a hidden donor under the same LODSync as the visible face as a passive peer. In a transfer kernel, bind the donor's **Skinned Mesh → NumVertices** scalar to the donor input group: it reads the donor's current render-LOD vertex count. Test both mismatched LOD directions and prove byte-exact recipient passthrough from the output buffer, then capture a matched transfer. That scalar does not certify the length of an intermediate stream: verify the producer's logical extent as well as the rendered LOD before donor reads. In unified dispatch, reject rounded-up lanes before the first read or write. Padded SRV capacity is not logical length; counts alone do not identify topology across builds.
+- To witness producer/render disagreement, have the actual position-producing kernel publish its logical extent, check render count there before any skin reads, and check that tag before consuming donor positions. After expanding a stock skin function, inspect the skeleton, morph and cloth component pins: explicitly bind orphan inputs to the donor. For an isolated negative control, a simple Triangle execution domain can produce a genuine count mismatch on an otherwise unchanged mesh; a quoted constant domain can require unified dispatch, which cloth rejects. Verify the tag in the consumer's own GPU capture and compare every valid output vertex against the recipient. This is fault injection, not proof of a naturally occurring LOD race.
+- For lower-LOD reference checks, compare both transported displacement on the native recipient and the projected absolute target, reporting the same vertex set for both. The two targets differ when native rig evaluation changes with LOD. Check whether pose-space corrective curves still evaluate before blaming interpolation. Verify seams against the body LOD actually paired with that face, including UV splits.
+- To validate a moving corrective, record uninterrupted native gameplay and separately hold evaluated poses from the same actions for same-pose driver-off, supported-baseline, candidate and revert measurements. A harness that holds the corrective at zero cannot test preservation of that corrective.
+
+## Testing whether a donor region can use one rig
+
+Before transferring skin weights, replay the donor's bind points and weights with its own recorded transforms and measure the error against the rendered donor. This gives a control for source-weight quantization and missing deformation stages. Repeat with recipient same-name joints at entry and peak motion; static alignment at entry does not prove equivalent motion. To isolate which behavior is missing, substitute donor transforms for one anatomical group at a time while keeping all other inputs fixed. Compare against the all-donor replay on the same marked skin, not only a global average. The substitution is a diagnostic: a one-rig implementation must predict the motion without reading a posed donor.
+
 ## Isolating a neck/shoulder seam line
 
 The face mesh continues down the neck onto the upper back; a hard line there is the face/body

@@ -215,6 +215,8 @@ Shape and engine calls: [references/face-animation-and-lip-sync.md](references/f
 
 ## 5. LODs and hair at distance
 
+When a corrective depends on a face curve that stops evaluating at a lower LOD, test re-entry **during a turn**, not only in idle. For a test oracle, let a hidden full-detail face follow the same live body and tick after it; verify head/neck transforms and agreement with the visible curve at full detail. Compare zeroing, holding, and recomputing against that oracle on both sides of the switch. Inspect adjacent lossless player-camera frames for a pop: weight readback alone does not establish what rendered. The extra face is instrumentation, not a shipping solution.
+
 - **Count the LODs you have.** An Optimized Medium build had **3** skeletal LODs for body and face
   and 4 for outfits, not 8. `r.SkeletalMesh.LODBias=2` would have put every face on its last LOD
   in close-ups, and all skeletal meshes of six characters were 7.8 MB cooked, so no LOD bias or

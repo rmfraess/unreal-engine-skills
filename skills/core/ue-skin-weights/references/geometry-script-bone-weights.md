@@ -25,6 +25,19 @@ From `Engine/Plugins/Runtime/GeometryScripting/Source/GeometryScriptingCore/Publ
 Both take a LOD, so GeometryScript is the path for fixing **non-zero LODs**
 (`USkinWeightModifier` is LOD0-only).
 
+## Python return shapes
+
+In Python each of these functions returns a tuple that starts with the mesh, so index the output you want. Passing the whole tuple on fails far from the call (`'DynamicMesh' object has no attribute 'name'`).
+
+```python
+BW = unreal.GeometryScript_BoneWeights
+names = [str(b.name) for b in BW.get_all_bones_info(dm)[1]]
+weights = {names[w.bone_index]: w.weight for w in BW.get_vertex_bone_weights(dm, vid)[1]}
+positions = unreal.GeometryScript_MeshQueries.get_all_vertex_positions(dm, False)[1].convert_vector_list_to_array()
+```
+
+`GeometryScriptVectorList` is not iterable: convert it first. The copy functions (`copy_mesh_from_skeletal_mesh`, `copy_mesh_from_component`) end their tuple with the outcome enum; check it, because a failed copy leaves an empty mesh and raises nothing.
+
 ## Function table
 
 Queries:
