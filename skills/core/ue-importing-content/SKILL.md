@@ -237,9 +237,6 @@ Engine > Interchange** or pass it via `FImportAssetParameters::OverridePipelines
   behavior, disable `Interchange.FeatureFlags.Import.FBX` intentionally.
 - **Runtime import without cooking the Interchange folder** → pipelines missing at runtime;
   add `/Engine/Plugins/Interchange/Runtime/Content` to packaging cook paths.
-- **A texture read in the script that imported it can report a tiny placeholder size** (32 px)
-  while its build is pending. Read size and settings again in a later call before judging the
-  import or filming with it.
 - **Large batches saturate the task graph** — use `ImportAssetAsync` and throttle concurrent
   calls; `UInterchangeManager::IsImporting()` checks whether an import is in flight.
 

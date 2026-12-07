@@ -325,12 +325,7 @@ far LODs.
   one it was modelled on.
 - **`Outfits` slot:** the outfit editor pipeline makes a fitted `UChaosOutfitAsset` per
   character by running `OutfitResizeDataflowAsset` with `TargetBody = MergedHeadAndBody`
-  (plus `TransferSkinWeights`, `GenerateLOD0Only`, `StripSimMesh`). A saved (Production)
-  build then bakes that outfit to a plain `USkeletalMesh` ("Outfits can't yet be cooked"), so
-  cloth simulation never survives assembly: only the in-editor preview keeps the outfit. The
-  transferred weights are the body's, so a collar is bound to `neck_01`/`neck_02`/`head` and
-  turns with the head; audit and move that weight on a copy of the baked mesh (the
-  `ue-skin-weights` skill). Resizing to blendable
+  (plus `TransferSkinWeights`, `GenerateLOD0Only`, `StripSimMesh`). Resizing to blendable
   bodies needs the outfit's Dataflow variable `SizedOutfitSource` to be non-empty with body
   parts (`bResizesWithBlendableBodies`). `VerifyOutfitAsset` errors on an empty
   `SourceBodyParts` and warns when the first body part name does not end in

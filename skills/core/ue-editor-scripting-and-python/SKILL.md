@@ -272,23 +272,6 @@ static UTexture* LoadTexture_Internal(const FString& Path);
 
 Source: `Runtime/CoreUObject/Public/UObject/ObjectMacros.h:1285`.
 
-### `meta = (PythonReadWrite)` / `(PythonReadOnly)` — a property for scripts only (UE 5.9)
-
-A bare `UPROPERTY()` is serialized but Python cannot see it (`Failed to find property`). When
-a builder script must fill data that should not appear in the Details panel or in Blueprint
-(large baked arrays on a data asset), tag it instead of adding `EditAnywhere`:
-
-```cpp
-UPROPERTY(meta = (PythonReadWrite)) TArray<double> Coefficients;
-// Python: asset.coefficients = values      (assign and read it as an attribute)
-```
-
-Recompile and restart the editor before the script can see it. A numpy array must be
-converted first (`.tolist()`; a 0-d array's `.tolist()` is a scalar, pass it through `int()` /
-`float()`). Source:
-`Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyGenUtil.cpp`
-(the `PythonReadWrite` metadata key).
-
 ---
 
 ## Version notes
@@ -320,22 +303,6 @@ converted first (`.tolist()`; a 0-d array's `.tolist()` is a scalar, pass it thr
   `enter_progress_frame` to keep the editor responsive and allow cancellation.
 - **Forgetting to save** — call `EAS->SaveAsset()` or the Python equivalent; unsaved
   changes to assets are lost when the editor closes.
-- **A builder script that fails midway leaves an unsaved asset in memory** — the next run's
-  "already exists" check then returns the half-built object. Build on a transient duplicate
-  (`SystemLibrary.duplicate_object` into `/Engine/Transient`) and publish with
-  `AssetTools.duplicate_asset` only once every step passed. To clear a stray one, confirm the
-  file is not on disk, delete the in-memory asset, and check the dirty-package list is empty
-  before rerunning.
-- **Script-saved assets go dirty when the Content Browser first shows them** — the browser
-  renders a missing thumbnail into each package and marks it, so a batch saved by script
-  shows up as unsaved later and invites a blind Save All. After a scripted batch save, show the
-  folder (`EditorAssetLibrary.sync_browser_to_objects`), confirm the data is unchanged
-  (fingerprint values, not `str()` of structs, which embeds memory addresses), and save once.
-  To find an unexplained dirtying trigger, test load, PIE and browser display separately on a
-  fresh editor, checking dirty packages after each. To tell a real edit from a spurious dirty:
-  fingerprint the dirty in-memory assets (lengths, key samples, settings), `reload_packages`
-  them with `ASSUME_POSITIVE`, fingerprint again and diff; save only when nothing but
-  thumbnails/derived data differs, and re-check the fingerprints after the save.
 - **Hardcoding asset paths** — use the Asset Registry to discover paths dynamically; see
   `ue-asset-management`.
 - **`SpawnActorFromClass` vs `SpawnActor`** — `SpawnActorFromClass` on
@@ -345,22 +312,8 @@ converted first (`.tolist()`; a 0-d array's `.tolist()` is a scalar, pass it thr
   attribute or property name. Check what this session exposes (`dir()`, `help()`, or the 5.9
   `search_symbols` / `get_symbol` tools) before calling; a C++ function that is not a
   `UFUNCTION`, is `BlueprintInternalUseOnly`, or is protected is simply not there.
-- **Blueprint class defaults set from Python don't reach instances until a recompile** — a
-  Blueprint records at compile time which defaults differ from its native parent, and spawned
-  instances copy only those. After `set_editor_property` on `get_default_object(bp.generated_class())`,
-  compile the Blueprint (then save) or new actors keep the native defaults.
-- **`unreal.Rotator(a, b, c)` is roll, pitch, yaw** — positional order differs from C++
-  `FRotator(Pitch, Yaw, Roll)`; pass keywords (`unreal.Rotator(pitch=..., yaw=..., roll=...)`).
 - **Chaining on `None`** — `load_asset`, `find_object`, `get_game_world` and similar return
   `None` instead of raising; check before calling a method on the result.
-- **Throwaway asset experiments: revert from disk, not by hand.** After trying a value on a
-  saved asset (material switch, property), discard with
-  `unreal.EditorLoadingAndSavingUtils.reload_packages([obj.get_outermost()],
-  unreal.ReloadPackagesInteractionMode.ASSUME_POSITIVE)`, then confirm the package is no longer
-  dirty. Setting values back by hand misses ones you forgot you touched; prefer a live dynamic
-  material instance in PIE when the test allows it, which never dirties the asset. Static
-  switches cannot be set on a dynamic instance and force a shader recompile, so wait for it to
-  finish before judging a capture.
 
 ## References & source material
 

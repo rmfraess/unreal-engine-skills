@@ -27,8 +27,6 @@ visual quality and runtime performance.
 - Configuring collision complexity (`UBodySetup`, `ECollisionTraceFlag`).
 - Deciding between `UStaticMeshComponent`, `UInstancedStaticMeshComponent` (ISM), and
   `UHierarchicalInstancedStaticMeshComponent` (HISM) for repeated meshes.
-- Overriding part of a skinned surface at run time with a Deformer Graph fed from C++
-  ([references/deformer-graph-runtime.md](references/deformer-graph-runtime.md)).
 - Enabling Nanite on static or skeletal meshes at runtime or understanding its limits.
 - Debugging "no material on slot", "animation won't play", or "silent socket miss".
 
@@ -228,12 +226,6 @@ for lod in range(n):
 build = SMES.get_lod_build_settings(mesh, 0)                    # out-param -> returned struct
 ```
 
-A skeletal LOD copied into a `DynamicMesh` (GeometryScript `copy_mesh_from_skeletal_mesh`, or
-Vibe3D `load_mesh_from_skeletal_mesh`) carries per-triangle material IDs that are that LOD's
-**section indices**, not material slot indices: on a multi-LOD MetaHuman face, ID 0 at LOD 3 is the
-`head_LOD3` slot (12), not slot 0. Map each with `sub.get_lod_material_slot(mesh, lod, id)` before
-indexing `mesh.materials`.
-
 On a component at run time or in PIE: `comp.get_num_lods()`, `comp.set_forced_lod(n)` and
 `comp.get_forced_lod()` use **1-based** values (`1` = LOD 0, `0` = automatic). Per-LOD screen
 sizes and bone-reduction settings have no Python getter on the mesh; when the mesh uses an LOD
@@ -358,10 +350,6 @@ Deep-dive references in this skill:
   material slots, `UBodySetup` collision setup, `ECollisionTraceFlag` usage.
 - [references/instanced-meshes.md](references/instanced-meshes.md) — ISM vs. HISM
   decision tree, bulk `AddInstances`, per-instance custom data, Nanite interaction.
-- [references/deformer-graph-runtime.md](references/deformer-graph-runtime.md) — replacing
-  or correcting a region of a skeletal mesh each frame: scripted Deformer Graph asset with
-  baked tables, the C++ component that feeds it, and the port-and-verify order from an
-  editor-Python prototype.
 
 Related skills: `ue-animation-system`, `ue-materials-and-shaders`, `ue-nanite-and-rendering`,
 `ue-physics-and-chaos`, `ue-actors-and-components`, `ue-asset-management`.
