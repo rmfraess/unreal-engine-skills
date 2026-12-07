@@ -1,6 +1,6 @@
 ---
 name: ue-project-structure
-description: Use when editing .uproject, Config ini, or VCS ignores.
+description: Use when editing .uproject, Config ini, Git/Lore ignores.
 metadata:
   engine-version: "5.9"
   category: cpp-foundations
@@ -244,6 +244,10 @@ Plugins/**/Intermediate/
 Use **Git LFS** for `.uasset`/`.umap` on real projects (they are binary and do not
 text-merge). Full `.gitignore` and `.gitattributes` patterns:
 [references/folder-layout-and-vcs.md](references/folder-layout-and-vcs.md).
+
+When the user versions binary content with **Lore** instead (Git keeps code/config/plugins),
+follow [references/lore-git-split.md](references/lore-git-split.md): one owner per file,
+complementary `.loreignore`/`.gitignore`, probe the split before the first commit.
 
 ## Gotchas
 

@@ -55,6 +55,8 @@ PIE are in the Sequencer skills.
 
 ## 1. Session: start, size, stop
 
+The unkeyed `StartPIE`/`StopPIE` example assumes exclusive control of a disposable editor throughout the run. If a user or another tool can replace Play, verify request-specific ownership support before changing anything. Check the active request at each input, capture and stop, including nested dispatches after an `await`; the same PID, world lookup or `IsPIERunning` value can describe the replacement. If the driver cannot distinguish the requests, leave Play untouched.
+
 ```python
 # before PIE: save YOUR edits by path, so nothing you will want to fix is pending.
 # Never save_dirty_packages(True, True) here: it also persists packages other agents or the
@@ -90,8 +92,7 @@ for _ in range(100):                                   # wait for a player contr
   `StartTransform`, `WarmupSeconds` (default 2). It errors if a session is active or queued and
   has a 30 s limit. A **floating window** (`PlayMode_InEditorFloating`) has a size you control
   and a title you can find (`"<Project> Preview [NetMode: ...]"`).
-- Stop on every path, failures included: `IsPIERunning` first (`StopPIE` errors when nothing
-  runs), then `StopPIE`, then wait for `get_game_world()` to return `None`.
+- Settle cleanup on failures as well as success. In the exclusive example, stop a confirmed running session and wait for its world to disappear. On a shared editor, use a request-specific stop that rechecks at the effect; a lost start reply or a world that already disappeared is not proof your call stopped anything.
 - **A backgrounded editor runs PIE at a few frames per second, and a minimized one freezes it
   (world time stays 0).** Timed waits and sequences then go wrong. `t.IdleWhenNotInForeground`
   and `Slate.bAllowThrottling` did not control it in the jam, and

@@ -121,6 +121,8 @@ passed —, `duration`, `errors[]`, `warnings[]`), `passed`, `failed`, `skipped`
 
 ## Minimal driver skeleton
 
+Use this unkeyed example only with continuous exclusive control of a disposable editor. `IsPIERunning` reports activity, not ownership; do not use this `stop()` as cleanup on a shared or reconnected editor.
+
 The pattern the jam converged on: a helper module on `sys.path` that does nothing at import,
 holds state in a module-level dict, and exposes short coroutines, one per `execute_python`
 call. Written for this page from the jam's working helpers; not run in this exact form.
