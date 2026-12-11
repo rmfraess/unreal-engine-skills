@@ -43,6 +43,7 @@ Common heavy paths on the game thread:
 - Blueprint logic on every frame
 - Excessive `GetWorld()`, `GetOwner()`, `Cast<>`, or `FindComponentByClass()` in hot paths
 - Repeated allocations, string building, and UObject churn
+- Periodic garbage collection passes (default every `61.1s`) firing mid-combat or mid-cutscene
 - Physics / collision / navigation updates that are too frequent
 - Widget updates and Slate invalidation
 - Large numbers of timers or delegate broadcasts every frame
@@ -89,7 +90,18 @@ stutter, input lag, or hitchy gameplay even when the average FPS looks acceptabl
 - Batch UI updates instead of invalidating widgets every frame.
 - Reduce duplicate AI / EQS / navmesh work during gameplay.
 
-### 5. Tune expectations for high-FPS targets
+### 5. Prevent GC hitches while building
+
+- **Cut UObject/Actor churn first:** prefer plain `F*` structs/value types over short-lived
+  `NewObject` calls in hot loops, and pool high-frequency actors/VFX (`ue-actors-and-components`,
+  `ue-niagara-vfx`).
+- **Pace GC around hot gameplay (UE 5.8+):** Unreal's default `61.1s` GC timer ignores game state.
+  Gate `GEngine->PauseGarbageCollection()` / `ResumeGarbageCollection()` on discrete state
+  transitions (combat start/end, cutscene start/end, pause menus) behind a small reason counter —
+  avoid polling timers, and resume on safe beats. See `ue-memory-and-gc` for safety CVars, World
+  Partition caveats, and packaged-build incremental GC (`bWithGCBarrier`).
+
+### 6. Tune expectations for high-FPS targets
 
 At 120 FPS, the full frame budget is only 8.33 ms. At 240 FPS, it is 4.16 ms.
 If your game thread consumes 5 ms of that at 120 FPS, you are already spending most of the
@@ -129,6 +141,9 @@ AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, [WeakThis = TWeakObjectP
 - **Moving the wrong things off-thread** can create bugs. Only move work that is genuinely
   CPU-bound and thread-safe; marshal actor/UObject mutations back to the game thread.
 - **Blueprint-heavy Tick** is often the easiest win in a gameplay project.
+- **A clean average game-thread time still hitches when GC fires mid-combat** — eliminate UObject
+  churn first, then gate GC pause/resume on real gameplay/cinematic transitions instead of
+  leaving the default `61.1s` timer unguarded.
 
 ## References & source material
 
@@ -136,6 +151,8 @@ Engine source (UE 5.9):
 - `Engine/Source/Runtime/Core/Public/Stats/Stats.h` — stats and cycle counter helpers.
 - `Engine/Source/Runtime/Engine/Private/LevelTick.cpp` — per-frame tick flow in the engine.
 - `Engine/Source/Runtime/Engine/Private/TimerManager.cpp` — timer-based deferral paths.
+- `Engine/Source/Runtime/Engine/Private/UnrealEngine.cpp` — `ConditionalCollectGarbage`,
+  `PauseGarbageCollection`, `ResumeGarbageCollection`.
 
 Official docs (UE 5.8):
 - Unreal Insights — https://dev.epicgames.com/documentation/unreal-engine/unreal-insights-in-unreal-engine
@@ -143,4 +160,4 @@ Official docs (UE 5.8):
 - Stat Commands — https://dev.epicgames.com/documentation/unreal-engine/stat-commands-in-unreal-engine
 - Testing and Optimizing — https://dev.epicgames.com/documentation/unreal-engine/testing-and-optimizing-your-content
 
-Related skills: `ue-profiling-and-optimization`, `ue-timers-and-async`, `ue-debugging-techniques`.
+Related skills: `ue-profiling-and-optimization`, `ue-memory-and-gc`, `ue-timers-and-async`, `ue-debugging-techniques`.

@@ -21,6 +21,7 @@ reference).**
 - A non-UObject class (subsystem helper, Slate widget, RAII guard) needs to keep a UObject alive.
 - "Why is my pointer suddenly null or garbage?" debugging.
 - Deciding between `TSharedPtr`, `TSharedRef`, `TUniquePtr`, or `FGCObject` for a new type.
+- Preventing periodic GC hitches during combat, cutscenes, or heavy gameplay.
 
 See also: `ue-cpp-fundamentals` for UObject/UPROPERTY/UFUNCTION macro basics; `ue-actors-and-components`
 for actor ownership and component lifetime.
@@ -45,11 +46,14 @@ tracked reference types. Anything not reachable is collected: `BeginDestroy` is 
 **GC clustering** groups subobjects together so the whole cluster is reclaimed at once, reducing
 overhead. Configurable under *Project Settings → Garbage Collection*.
 
-**Incremental GC** spreads the mark pass across multiple frames to reduce hitches; incremental
-reachability analysis is opt-in via `gc.AllowIncrementalReachability` (incremental purge is on by
-default). `TObjectPtr` members enable GC write barriers that make incremental marking safe.
+**Incremental GC** spreads GC work across multiple frames to reduce hitches. Incremental purge
+is on by default; incremental reachability (`gc.AllowIncrementalReachability=1`) and incremental
+gather (`gc.AllowIncrementalGather=1`) are opt-in (`0` by default). `TObjectPtr` members provide
+the write barriers required for incremental reachability, **and packaged builds must also set
+`bWithGCBarrier = true` in `*.Target.cs`** (`UE_WITH_GC_BARRIER` defaults to off outside the
+editor, or the CVar logs a warning and is ignored).
 
-Full reachability cycle and destruction callbacks:
+Full reachability cycle, pause/resume CVars, and destruction callbacks:
 [references/uobject-gc-and-roots.md](references/uobject-gc-and-roots.md).
 
 ## Pointer types — which to use when
@@ -192,6 +196,27 @@ MyActor->Destroy();
 `CollectGarbage` / `TryCollectGarbage` (force a GC pass) are declared in
 `Runtime/CoreUObject/Public/UObject/UObjectGlobals.h`:953.
 
+## Controlling GC timing & churn
+
+By default Unreal triggers GC every `61.1s` (`gc.TimeBetweenPurgingPendingKillObjects` in
+`BaseEngine.ini`) regardless of gameplay state, which can hitch combat or cutscenes.
+
+- **Cut garbage generation first:** prefer plain `F*` structs/value types over short-lived
+  `NewObject`s in hot paths, and pool high-frequency actors/VFX (`ue-actors-and-components`,
+  `ue-niagara-vfx`).
+- **Pause GC during hot windows (UE 5.8+):** call `GEngine->PauseGarbageCollection()` and
+  `GEngine->ResumeGarbageCollection()` on discrete state transitions (combat start/end, cutscene
+  start/end, menus) rather than polling on a timer.
+- **Safety valves:** GC auto-resumes if paused longer than `gc.PauseGCTimeLimitSeconds` (default
+  `30.0` — raise for long encounters/cutscenes) or if free physical RAM drops below
+  `gc.PauseGCFreeMemThresholdMB` (default `300`).
+- **Wrap if multiple systems pause:** the engine pause state is a single global flag (not
+  ref-counted); track active pause reasons in a small counter so one system's resume does not
+  unpause another.
+
+Full CVar table and World Partition/streaming interaction:
+[references/uobject-gc-and-roots.md](references/uobject-gc-and-roots.md).
+
 ## Non-UObject memory — plain C++ smart pointers
 
 These are for `F*` structs, engine subsystems, and anything that is *not* a UObject. Never wrap a
@@ -240,6 +265,15 @@ Full smart-pointer guide with thread-safety notes and `TSharedFromThis`:
 - **Calling `delete` on a UObject** → double-free; let GC own destruction.
 - **`FGCObject` stored by value in a `TArray`** → relocates the instance, breaking GC registration
   (not trivially relocatable). Store by pointer or use another lifetime strategy.
+- **`PauseGarbageCollection()` is not ref-counted** → repeated `Pause()` calls are no-ops and
+  *any* `Resume()` unpauses globally. Gate it behind an event-driven reason counter if more than
+  one system (e.g., combat and cinematics) pauses GC.
+- **`gc.AllowIncrementalReachability=1` silently ignored in packaged builds** → `bWithGCBarrier`
+  defaults to off outside the editor (`UE_WITH_GC_BARRIER=0`); enable `bWithGCBarrier = true` in
+  `*.Target.cs` or packaged builds warn and skip incremental reachability.
+- **Pausing GC across streaming / World Partition unloads** → unloaded cells stay in RAM until
+  resume, and a queued `ForceGarbageCollection(true)` full purge fires immediately on resume
+  unless you resume at a quiet beat/fade or set `gc.PauseGCForceNoFullPurgeOnResume=1`.
 
 ## Version notes
 
@@ -252,6 +286,8 @@ Full smart-pointer guide with thread-safety notes and `TSharedFromThis`:
 - `TLazyObjectPtr` is slated for deprecation; migrate to `TSoftObjectPtr`.
 - `FGCObject::EFlags::RegisterLater` (UE 5.4+) allows deferred GC registration for
   partially-initialized objects; register explicitly with `RegisterGCObject()`.
+- `UEngine::PauseGarbageCollection()`, `ResumeGarbageCollection()`, and
+  `IsGarbageCollectionPaused()` were added in UE 5.8 (verified in 5.9).
 
 ## References & source material
 
@@ -268,6 +304,10 @@ Engine source (UE 5.9, under `Engine/Source/`):
   `CollectGarbage`:953, `TryCollectGarbage`:963.
 - `Runtime/CoreUObject/Public/UObject/SoftObjectPtr.h` — `TSoftObjectPtr<T>`.
 - `Runtime/CoreUObject/Public/UObject/GarbageCollection.h` — GC internals, `CollectGarbage` flags.
+- `Runtime/CoreUObject/Public/UObject/GarbageCollectionGlobals.h` — `UE_WITH_GC_BARRIER` / `bWithGCBarrier`:12.
+- `Runtime/Engine/Classes/Engine/Engine.h` — `PauseGarbageCollection`:3064,
+  `ResumeGarbageCollection`:3071, `IsGarbageCollectionPaused`:3078.
+- `Runtime/Engine/Private/UnrealEngine.cpp` — `FGarbageCollectionPause` and `gc.PauseGC*` CVars:1824.
 - `Runtime/Core/Public/Templates/SharedPointer.h` — `TSharedPtr`/`TSharedRef`/`TWeakPtr`.
 - `Runtime/Core/Public/Templates/UniquePtr.h` — `TUniquePtr`.
 

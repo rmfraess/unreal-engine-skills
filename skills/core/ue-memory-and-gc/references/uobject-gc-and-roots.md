@@ -1,8 +1,8 @@
 # UObject GC — reachability cycle and root set
 
 Deep dive for [../SKILL.md](../SKILL.md). Covers the garbage collection reachability cycle,
-the root set, object clustering, incremental GC, and the destruction callback sequence.
-Grounded in UE 5.8 (`Engine/Source/Runtime/CoreUObject/`).
+the root set, object clustering, incremental GC, GC pausing/resuming, and the destruction
+callback sequence. Grounded in UE 5.9 (`Engine/Source/Runtime/CoreUObject/`, `Runtime/Engine/`).
 
 ## The reachability cycle
 
@@ -57,11 +57,57 @@ components). Toggle via `bCanBeInCluster` or override `CanBeInCluster()`. Config
 
 ## Incremental GC
 
-Incremental purge is on by default; incremental reachability analysis (time-slicing the mark
-phase across multiple frames to prevent hitches) is opt-in via `gc.AllowIncrementalReachability`. `TObjectPtr` members (vs. raw `T* UPROPERTY`) are required for the GC write barrier that
-keeps incremental marking safe when references change mid-frame. Raw `T* UPROPERTY` works but
-does not participate in the write barrier, which can cause objects to be missed in an incremental
-pass and only collected on the next full pass.
+Incremental purge is on by default (`gc.IncrementalBeginDestroyEnabled=1`). Two additional phases
+are opt-in (`0` by default in `Runtime/CoreUObject/Private/UObject/GarbageCollection.cpp`:305–356):
+
+- **`gc.AllowIncrementalReachability=1`** — time-slices the mark phase across frames (budget
+  controlled by `gc.IncrementalReachabilityTimeLimit`, default `0.005` s). Requires `TObjectPtr`
+  write barriers **and** `UE_WITH_GC_BARRIER` compiled in. UBT's `bWithGCBarrier` defaults to
+  **off** for non-editor targets (`GarbageCollectionGlobals.h`:12–26), so setting the CVar in
+  `DefaultEngine.ini` works in Editor but logs a warning and does nothing in packaged builds
+  unless `bWithGCBarrier = true` is set in `*.Target.cs`.
+- **`gc.AllowIncrementalGather=1`** — time-slices gathering unreachable objects across frames.
+
+Raw `T* UPROPERTY` members do not participate in the write barrier, which can cause objects to be
+missed during incremental reachability and only collected on a later full pass. Measure in Unreal
+Insights before enabling incremental reachability in shipping targets.
+
+## Pausing & resuming GC (UE 5.8+)
+
+By default `UEngine::ConditionalCollectGarbage()` triggers a GC pass every `61.1s`
+(`gc.TimeBetweenPurgingPendingKillObjects=61.1` in `Engine/Config/BaseEngine.ini`:1756), blind to
+gameplay state. UE 5.8+ exposes pause/resume on `UEngine` (`Engine.h`:3064–3078,
+`UnrealEngine.cpp`:1824–2024):
+
+```cpp
+GEngine->PauseGarbageCollection();
+bool bWasPaused = GEngine->ResumeGarbageCollection();
+bool bPaused    = GEngine->IsGarbageCollectionPaused();
+```
+
+### Engine behavior & safety CVars
+
+`FGarbageCollectionPause` stores a single global `StartTime` timestamp on the game thread — **not
+a reference count**:
+- Calling `PauseGarbageCollection()` while already paused is a no-op (it does not reset the timer).
+- Calling `ResumeGarbageCollection()` from any caller immediately unpauses GC globally. If
+  multiple systems (e.g., combat and cinematics) pause GC, wrap it in a small event-driven reason
+  counter rather than calling `GEngine` directly or polling on a `GameInstanceSubsystem` timer.
+
+| CVar | Default | Effect |
+|---|---|---|
+| `gc.PauseGCTimeLimitSeconds` | `30.0` | Auto-resumes GC once paused longer than this (raise to e.g. `180`–`300` for long fights/cutscenes). |
+| `gc.PauseGCFreeMemThresholdMB` | `300` | Auto-resumes GC if available physical memory falls below this threshold. |
+| `gc.PauseGCDeferredMapLoadTrim` | `false` | When `true`, defers `LoadMap` `TrimMemory()` until GC resumes; when `false`, skips `TrimMemory` and queues a full purge on resume. |
+| `gc.PauseGCForceNoFullPurgeOnResume` | `false` | When `true`, clears any pending `bFullPurgeTriggered` flag on resume so resuming does not immediately trigger a full-purge hitch. |
+
+### Streaming & World Partition interaction
+
+Unloading sublevels or World Partition cells calls `GEngine->ForceGarbageCollection(false/true)`
+(`World.cpp`:5176–5198). While GC is paused, `ConditionalCollectGarbage()` skips both incremental
+and full-purge passes: unloaded cells remain in memory until resume, and any queued full purge
+runs on the first frame after resume unless `gc.PauseGCForceNoFullPurgeOnResume=1`. Resume GC on
+safe beats (combat end, cutscene end, menus, fades).
 
 ## Destruction callbacks
 
