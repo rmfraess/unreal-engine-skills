@@ -26,8 +26,11 @@ module at all: `unreal.SubsystemBlueprintLibrary` raises `module 'unreal' has no
 (see *Enums*). Before guessing a name, check what this editor session really has (the 5.9
 `search_symbols` / `get_symbol` tools, or `dir(unreal.X)` / `help(unreal.X)`).
 
-The plugin embeds Python 3.11 (`Engine/Binaries/ThirdParty/Python3/Win64/python311.dll` in a
-5.9 install). It runs in isolated mode by default — `PYTHONPATH`/`PYTHONHOME` are ignored;
+UE 5.9.0 embeds Python 3.13. On Win64, the editor loads
+`Engine/Binaries/ThirdParty/Python3/3.13/Win64/python313.dll`. The adjacent `python.exe`
+runs standalone scripts; use the editor for `import unreal`.
+
+The editor isolates Python by default — `PYTHONPATH`/`PYTHONHOME` are ignored;
 only `UE_PYTHONPATH` is added to `sys.path` regardless of isolation setting.
 (`PythonScriptPluginSettings.h:81` `bIsolateInterpreterEnvironment`).
 

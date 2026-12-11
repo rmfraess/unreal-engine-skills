@@ -56,9 +56,9 @@ pie = await call_tool("EditorToolset.EditorAppToolset.IsPIERunning")
   game thread (and PIE) for the duration.
 - **Result:** the value of the final expression: a `str` as it is, anything else as JSON,
   with objects and classes as their paths, structs as JSON objects and enums as names. `print`
-  goes to the Output Log under `LogPython`, not to the result (read it back with
-  `ConsoleToolset.LogsToolset.GetLogEntries`, `logCategory="LogPython"`). Return small
-  evidence; write bulky data to a file and return its path; never return base64.
+  goes to the Output Log under `LogPython`, not to the result. Read recent lines with
+  `await call_tool("Engine.LogSubsystem.GetLogEntries", logCategory="LogPython", maxEntries=20)`.
+  Keep results small; write bulky data to a file and return its path; never return base64.
 
 ## 3. `call_tool` inside a script
 
@@ -77,7 +77,7 @@ pie = await call_tool("EditorToolset.EditorAppToolset.IsPIERunning")
   `{"refPath": "/Game/Path/Asset.Asset"}`.
 - **Toolset names are namespaced**, `<Module>.<Class>` for C++ toolsets
   (`EditorToolset.EditorAppToolset`, `AutomationTestToolset.AutomationTestToolset`,
-  `ConsoleToolset.LogsToolset`, `SceneCaptureToolset.SceneCaptureToolset`). A bare class
+  `Engine.LogSubsystem`, `SceneCaptureToolset.SceneCaptureToolset`). A bare class
   name gives `ToolsetIsNotRegistered` / `Toolset ... not found`. Toolset classes also appear
   as `unreal.EditorAppToolset` etc., but their tools are not Python methods: go through
   `call_tool`.

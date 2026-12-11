@@ -27,7 +27,8 @@ agent loads on demand). Everything below was read in the 5.9 source; it is all `
 | Piece | Where (5.9) | What it is |
 |---|---|---|
 | ToolsetRegistry | `Engine/Plugins/Experimental/ToolsetRegistry` | Registry, schema baking, dispatch, `AgentSkillToolset`, Markdown skill loader, Python package `toolset_registry` |
-| Engine toolsets | `Engine/Plugins/Experimental/Toolsets/<Name>` | One plugin per area (EditorToolset, BlueprintToolsets, SceneCaptureToolset, SlateInspectorToolset, WidgetFinder, InputToolset, ConsoleToolset, AutomationTestToolset, StateTreeToolset, NiagaraToolsets, PCGToolset, MetaSoundToolset, AnimationAssistantToolset, MetaHuman* toolsets, ...). `AllToolsets` and `AllMetaHumanToolsets` are meta-plugins that enable a whole set |
+| Engine toolsets | `Engine/Plugins/Experimental/Toolsets/<Name>` | One plugin per area (EditorToolset, BlueprintToolsets, SceneCaptureToolset, SlateInspectorToolset, WidgetFinder, InputToolset, AutomationTestToolset, StateTreeToolset, NiagaraToolsets, PCGToolset, MetaSoundToolset, AnimationAssistantToolset, MetaHuman* toolsets, ...). `AllToolsets` and `AllMetaHumanToolsets` are meta-plugins that enable a whole set |
+| Console and logs | `Engine/Source/Runtime/Engine/Private/Console/` | UE 5.9.0 provides `Engine.ConsoleSubsystem.RunConsoleCommand` and `Engine.LogSubsystem.GetLogEntries` through engine subsystems. |
 | Unreal MCP | `Engine/Plugins/Experimental/ModelContextProtocol` | HTTP MCP server inside the editor; default port 8000, path `/mcp` |
 | Unreal Assistant | `Engine/Plugins/Experimental/AIAssistant` | Epic's in-editor chat agent, a consumer of the same registry |
 | Engine agent tools | `Engine/Extras/AgentTools` | Scripts and Markdown skills for agents working *outside* the editor (build diagnosis, headless runs, log triage, size trimming) plus `ProjectTemplate/AGENTS.md` |

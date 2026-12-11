@@ -38,8 +38,8 @@ artists and designers.
 
 ## Python (`unreal` module)
 
-Enable the **Python Editor Script Plugin** (Plugins > Scripting). The plugin bundles
-Python 3.11.8; no separate install is needed. The `unreal` module is generated at startup
+Enable the **Python Editor Script Plugin** (Plugins > Scripting). UE 5.9.0 bundles
+Python 3.13; no separate install is needed. The `unreal` module is generated at startup
 from whatever is reflected to Blueprints — any `BlueprintCallable` function or class
 exposed by any enabled plugin is automatically available.
 
@@ -282,9 +282,9 @@ Source: `Runtime/CoreUObject/Public/UObject/ObjectMacros.h:1285`.
   Prefer `UEditorAssetSubsystem` and `UEditorActorSubsystem` in all new code.
 - `UAssetActionUtility::GetSupportedClass()` deprecated UE 5.2; use the `SupportedClasses`
   array in class defaults instead.
-- Python 3.11.8 is the embedded version for UE 5.8 (VFX Reference Platform CY2024); 5.9
-  still ships Python 3.11. Set `UE_PYTHON_DIR` to embed a different CPython build (requires
-  source rebuild).
+- Check `sys.version` inside the editor, not your shell. UE 5.9.0 selects the bundled
+  interpreter via `Engine/Source/ThirdParty/Python3/PythonVersions.txt`. To embed a custom
+  CPython build, set `UE_PYTHON_DIR` and rebuild from source.
 - **UE 5.9:** `LoadLevel` gained the `ELevelEditorUnsavedChangesPolicy` parameter (default
   `Fail`); Python gained `get_game_instance_subsystem`, `get_world_subsystem` and
   `get_local_player_subsystem`, and `edit` / `edit_each` / `modify` on containers plus

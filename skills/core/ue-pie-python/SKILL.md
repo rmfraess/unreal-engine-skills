@@ -227,10 +227,10 @@ Toolset and parameter details: [references/pie-toolsets.md](references/pie-tools
 
 ## 7. Logs and assertions
 
-- `ConsoleToolset.LogsToolset.GetLogEntries(logCategory, pattern, maxEntries, logFilePath,
-  maxCharsPerEntry)` returns recent log lines. Nothing scopes it to your run: write a marker
-  first (`unreal.log("RUN 7f3 start")`) and judge only what follows. `print` lands under
-  `LogPython`.
+- `Engine.LogSubsystem.GetLogEntries` reads the session log, not just your PIE run.
+  Log a unique marker first (`unreal.log("RUN 7f3 start")`). Check that it appears in
+  the returned lines before judging what follows. `print` lands under `LogPython`.
+  See [log filters](references/pie-toolsets.md#logs) for a bounded query.
 - A step is an assertion only if it compares: return expected and actual. Input + wait +
   screenshot proves nothing by itself; the game's own log lines are good evidence that an
   input arrived.
@@ -328,8 +328,7 @@ Engine source (UE 5.9):
 - `Engine/Plugins/Experimental/Toolsets/AutomationTestToolset/Source/AutomationTestToolset/Public/AutomationTestToolset.h`
   — `DiscoverTests`, `ListTests`, `RunTests`, `RunTestsByFilter`, `GetTestResults`,
   `GetTestStatus`, `StopTests`, result structs.
-- `Engine/Plugins/Experimental/Toolsets/ConsoleToolset/Source/ConsoleToolset/Private/LogsToolset.h`
-  — `GetLogEntries`.
+- `Engine/Source/Runtime/Engine/Private/Console/LogSubsystem.h` — `GetLogEntries`.
 
 Deep-dive references in this skill:
 - [references/pie-toolsets.md](references/pie-toolsets.md) — tool names, parameters and result

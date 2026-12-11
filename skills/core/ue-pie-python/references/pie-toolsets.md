@@ -76,13 +76,19 @@ with open(r"C:/tmp/shot_01.png", "wb") as f:
 r"C:/tmp/shot_01.png"
 ```
 
-## Logs — `ConsoleToolset.LogsToolset`
+## Logs
 
-Header: `Engine/Plugins/Experimental/Toolsets/ConsoleToolset/Source/ConsoleToolset/Private/LogsToolset.h`
+Header: `Engine/Source/Runtime/Engine/Private/Console/LogSubsystem.h`
 
-`GetLogEntries(logCategory="", pattern="", maxEntries=1000, logFilePath="", maxCharsPerEntry=2000)`
-returns a list of lines from the end of the log. Always pass a category or a regex pattern,
-and a marker you logged first.
+```python
+lines = await call_tool("Engine.LogSubsystem.GetLogEntries", logCategory="LogPython",
+                        pattern="RUN 7f3", maxEntries=20)
+```
+
+Both filters apply. Tag each message you want to match, or omit the regex `pattern`
+to include untagged lines in that category. The tool returns the last `maxEntries`
+matches (default 1000) in chronological order. `logFilePath` defaults to the current
+session and `maxCharsPerEntry` to 2000.
 
 ## Automation tests — `AutomationTestToolset.AutomationTestToolset`
 
