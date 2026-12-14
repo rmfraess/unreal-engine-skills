@@ -43,8 +43,8 @@ PIE are in the Sequencer skills.
    seed, skip the intro) rather than poking internals. When something you need is not
    exposed, add a small `BlueprintCallable` in the game module.
 3. **PIE blocks editing.** While PIE runs the editor refuses some edits
-   (`CompileWidgetBlueprint: Not supported during PIE`, `Cannot get the current level while
-   PIE is active`). Save and compile first; stop PIE, fix, start again.
+   (`CompileWidgetBlueprint: Not supported during PIE`, `Not available while PIE is active`
+   from `LevelToolset.GetCurrentLevel`). Save and compile first; stop PIE, fix, start again.
 4. **The game only advances while the editor ticks.** A script that blocks (a `time.sleep`
    in a helper module, a long synchronous loop) freezes PIE. Wait with
    `await asyncio.sleep(...)`, which lets the editor tick.
@@ -190,6 +190,9 @@ engine's input toolset.
   desktop pixels. Collapsed and hidden widgets are left out: a missing line means not visible.
   `PressKey(key="Escape")`, `Type(ref, text, submit)`, `Hover`, `Drag(startRef, endRef)`,
   `ReleaseHeldInput` (after an interrupted `MouseDown`/`KeyDown`) are on the same toolset.
+  `PressKey` goes to whatever Slate widget has focus; to press or hold a key or an Enhanced
+  Input action for the player whatever has focus, the engine points at
+  `InputToolset.InputToolset.ApplyInput` (shape in the reference page; not run).
 - **Resize a running window:** `Windows(action="resize", ref=<ref>, width=..., height=...)`
   sets the outer size (client plus frame); read the result back with
   `unreal.WidgetLayoutLibrary.get_viewport_size(world)`.
@@ -227,9 +230,11 @@ Toolset and parameter details: [references/pie-toolsets.md](references/pie-tools
 
 ## 7. Logs and assertions
 
-- `Engine.LogSubsystem.GetLogEntries` reads the session log, not just your PIE run.
-  Log a unique marker first (`unreal.log("RUN 7f3 start")`). Check that it appears in
-  the returned lines before judging what follows. `print` lands under `LogPython`.
+- `Engine.LogSubsystem.GetLogEntries(logCategory, pattern, maxEntries, logFilePath,
+  maxCharsPerEntry)` returns recent log lines (the toolset was `ConsoleToolset.LogsToolset` in
+  the 5.9 previews; same tool and parameters).
+  Nothing scopes the log to your run. Log a unique marker first (`unreal.log("RUN 7f3 start")`).
+  Check that it appears in the returned lines before judging what follows. `print` lands under `LogPython`.
   See [log filters](references/pie-toolsets.md#logs) for a bounded query.
 - A step is an assertion only if it compares: return expected and actual. Input + wait +
   screenshot proves nothing by itself; the game's own log lines are good evidence that an
@@ -274,13 +279,18 @@ failure in a fresh editor before calling it a regression.
 | `module 'unreal' has no attribute 'WidgetBlueprintLibrary'` | `unreal.WidgetLibrary` |
 | `Property ... is protected and cannot be read` | The `BindWidget` member is protected: find the child by path, or add a getter |
 | `unsupported operand type(s) for +: 'Text' and 'str'` | `str(text)` |
-| `CompileWidgetBlueprint: Not supported during PIE`, `Cannot get the current level while PIE is active` | Stop PIE first, or read the level before starting / use the PIE world's path |
+| `CompileWidgetBlueprint: Not supported during PIE`, `Not available while PIE is active` (`GetCurrentLevel`; `Cannot get the current level while PIE is active` in the 5.9 previews) | Stop PIE first, or read the level before starting / use the PIE world's path |
 | `the given world is not a live Editor, PIE, or Game world` | Pass the PIE world object (or its `refPath` from `ListWorlds`) |
 | `was called with unrecognized parameter(s) [filter]` (ListTests) | `nameFilter` |
 | `No test names provided` | `testNames` was empty |
 | `ToolsetIsNotRegistered` | Use the namespaced name, `<Module>.<Class>` |
+| `ToolsetIsNotRegistered` / not found for `ConsoleToolset.LogsToolset` or `ConsoleToolset.ConsoleToolset` | 5.9 Preview names: the release has `Engine.LogSubsystem` and `Engine.ConsoleSubsystem` |
 | World time stays 0, PIE at a few fps | Editor minimized or in the background |
 | `'NoneType' object has no attribute ...` | `get_game_world()` / a lookup returned `None` (PIE not running, wrong class path) |
+
+Toolset names, tool names and parameters on this page were re-read in the 5.9.0 release source
+and compared with a tool list from a blank 5.9.0 editor (2026-12); the calls themselves ran in
+the jam (2026-11, before the 5.9.0 release) and were not run again.
 
 ## Unverified (read in 5.9 source, not run in the jam)
 
@@ -289,8 +299,14 @@ failure in a fresh editor before calling it a regression.
 - SlateInspectorToolset `Drag`, `Type`, `HitTest`, `WaitFor` (checks once: poll it),
   `Observe`/`Unobserve`, `Focus`, `Scroll`, `MouseDown`/`MouseMove`/`MouseUp`,
   `ReleaseHeldInput`, `GetUMGInfo`; `Click` ran over MCP only, never inside a script.
-- The engine's `InputToolset` `ApplyInput` for keys and Enhanced Input actions; SceneCapture
-  viewport recording to MP4; WidgetFinder `WaitForQuery` and `Highlight`.
+- `InputToolset.InputToolset.ApplyInput` for keys and Enhanced Input actions (in the 5.9.0
+  release it takes one `request` object; the previews took `entries` and `durationSeconds`
+  directly); SceneCapture viewport recording to MP4; WidgetFinder `WaitForQuery` and
+  `Highlight`.
+- `WidgetExecutor.WidgetExecutorSubsystem`, new in the 5.9.0 release: the same kind of Slate
+  actions as SlateInspectorToolset (`Click`, `Drag`, `Type`, `PressKey`, `Scroll`,
+  `ResizeWindow`, ...) on refs from WidgetFinder, each tool taking one `request` object and
+  answering refused / handled / unhandled with a reason. Read in source, never called.
 - `unreal.load_object(None, "/Game/UI/W_X.W_X:WidgetTree.<Name>")` for a design-time widget.
 
 ## References & source material
@@ -318,7 +334,7 @@ Engine source (UE 5.9):
 - `Engine/Plugins/Experimental/Toolsets/EditorToolset/Source/EditorToolset/Private/EditorAppToolset.h`
   — `FPIESessionOptions`, `StartPIE`, `StopPIE`, `IsPIERunning`.
 - `Engine/Plugins/Experimental/Toolsets/EditorToolset/Source/EditorToolset/Private/LevelToolset.cpp`
-  — `Cannot get the current level while PIE is active`.
+  — `ReportIfPlayInEditor` (`Not available while PIE is active.`), called by `GetCurrentLevel`.
 - `Engine/Plugins/Experimental/Toolsets/SlateInspectorToolset/Source/SlateInspectorToolset/Public/SlateInspectorToolset.h`
   — `Windows`, `Snapshot`, `Click`, `LastRefusal`, `PressKey`, `Type`, `Drag`, `ReleaseHeldInput`.
 - `Engine/Plugins/Experimental/WidgetFinder/Source/WidgetFinder/Public/WFSubsystem.h` —
@@ -328,7 +344,12 @@ Engine source (UE 5.9):
 - `Engine/Plugins/Experimental/Toolsets/AutomationTestToolset/Source/AutomationTestToolset/Public/AutomationTestToolset.h`
   — `DiscoverTests`, `ListTests`, `RunTests`, `RunTestsByFilter`, `GetTestResults`,
   `GetTestStatus`, `StopTests`, result structs.
-- `Engine/Source/Runtime/Engine/Private/Console/LogSubsystem.h` — `GetLogEntries`.
+- `Engine/Source/Runtime/Engine/Private/Console/LogSubsystem.h` — `ULogSubsystem::GetLogEntries`
+  (toolset `Engine.LogSubsystem`).
+- `Engine/Plugins/Experimental/Toolsets/InputToolset/Source/InputToolset/Private/InputToolset.h`
+  — `ApplyInput(Request)`, `FInputToolsetApplyInputRequest`.
+- `Engine/Plugins/Experimental/WidgetExecutor/Source/WidgetExecutor/Public/WESubsystem.h` —
+  `UWidgetExecutorSubsystem`.
 
 Deep-dive references in this skill:
 - [references/pie-toolsets.md](references/pie-toolsets.md) — tool names, parameters and result

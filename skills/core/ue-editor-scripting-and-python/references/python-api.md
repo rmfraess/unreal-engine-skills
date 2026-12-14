@@ -2,16 +2,17 @@
 
 Deep dive for [../SKILL.md](../SKILL.md). Covers name translation rules, type coercions (and
 where they stop being transparent), the subsystem getters, editor property access and its
-errors, editing struct and container values in place, enums, levels and dirty packages,
-transactions, progress feedback, logging, commandlet invocation, and how to expose C++ to
-Python. Grounded in UE 5.9 source under `Engine/Plugins/Experimental/PythonScriptPlugin/`.
+errors, editing struct and container values in place, soft object properties (the getter
+loads them), enums, levels and dirty packages, transactions, progress feedback, logging,
+commandlet invocation, and how to expose C++ to Python. Grounded in UE 5.9 source under
+`Engine/Plugins/Experimental/PythonScriptPlugin/`.
 Several corrections below come from about 2,900 editor-Python calls (320 failed) in a 48-hour
 UE 5.9 game-jam project (2026-11); for the 5.9 `execute_python` tool that runs scripts from an
 agent, see [execute-python-toolset.md](execute-python-toolset.md).
 
 ## How the `unreal` module is generated
 
-The Python plugin (`IPythonScriptPlugin`, `Source/PythonScriptPlugin/Public/IPythonScriptPlugin.h:15`)
+The Python plugin (`IPythonScriptPlugin`, `Source/PythonScriptPlugin/Public/IPythonScriptPlugin.h:16`)
 generates the `unreal` module at editor startup by reflecting everything currently exposed
 to Blueprints. It is **not** pre-generated; it automatically includes any class or function
 that is `BlueprintCallable`, `BlueprintPure`, `BlueprintAssignable`, `BlueprintReadWrite`,
@@ -26,13 +27,13 @@ module at all: `unreal.SubsystemBlueprintLibrary` raises `module 'unreal' has no
 (see *Enums*). Before guessing a name, check what this editor session really has (the 5.9
 `search_symbols` / `get_symbol` tools, or `dir(unreal.X)` / `help(unreal.X)`).
 
-UE 5.9.0 embeds Python 3.13. On Win64, the editor loads
-`Engine/Binaries/ThirdParty/Python3/3.13/Win64/python313.dll`. The adjacent `python.exe`
-runs standalone scripts; use the editor for `import unreal`.
-
-The editor isolates Python by default — `PYTHONPATH`/`PYTHONHOME` are ignored;
+The plugin embeds Python 3.13 in the 5.9.0 release
+(`Engine/Binaries/ThirdParty/Python3/3.13/Win64/python313.dll`; UE 5.8 and the 5.9 previews
+embedded 3.11 in the unversioned `Python3/Win64` folder). The adjacent `python.exe` runs
+standalone scripts; use the editor for `import unreal`. The editor isolates Python by
+default — `PYTHONPATH`/`PYTHONHOME` are ignored;
 only `UE_PYTHONPATH` is added to `sys.path` regardless of isolation setting.
-(`PythonScriptPluginSettings.h:81` `bIsolateInterpreterEnvironment`).
+(`PythonScriptPluginSettings.h:95` `bIsolateInterpreterEnvironment`).
 
 ---
 
@@ -52,7 +53,7 @@ only `UE_PYTHONPATH` is added to `sys.path` regardless of isolation setting.
 | `FName` / `FText` | `unreal.Name` / `unreal.Text` | Accept `str` on input; reads return the wrapper, which is **not** a `str` |
 
 Override the generated Python name with `meta = (ScriptName = "my_name")`
-(`ObjectMacros.h:1285`). Several names can be given separated by `;`; the first is the
+(`ObjectMacros.h:1286`). Several names can be given separated by `;`; the first is the
 Python name and the rest are deprecated aliases (`ScriptName="GetNumLods;GetNumLODs"` →
 `get_num_lods`).
 
@@ -154,6 +155,8 @@ Errors you will meet:
 | `... has no attribute ...`, `Failed to find property ...` | Not reflected, not script-exposed, or a guessed name. A value may be a property, not a getter (`obj.get_editor_property("duration")`, not `obj.get_duration()`). Check `dir()` / `get_symbol`. |
 | `Property 'X' for attribute 'x' on 'Y' is protected and cannot be read` | A protected C++ property (common for `BindWidget` members and component pointers). Find a public accessor or a `BlueprintCallable` getter; you cannot reach it from Python. The editor-mode check is in `Private/PyUtil.cpp`. |
 | `Cannot set 'x' on a temporary value as the change would be lost` | You assigned a field of a temporary struct: an element read out of an array, map or set (`arr[0].x = 1`), or the value of an optional (`Private/PyWrapperStruct.cpp`). Use the 5.9 editors below, or copy, edit and write the whole value back. A struct property read from an object does not raise: a field written on it in place reaches the object but sends no change notification (seen in a 5.9 headless run), so write the struct back with `set_editor_property` when the owner must react. |
+| `Cannot nativize 'str' as 'Map' (SoftObjectProperty)`, `Cannot nativize 'SoftObjectPath' as 'Object' (allowed Class type: 'World')` | A soft object property takes a loaded object or `None`, never a path. Write the path as text: `struct.import_text('(Map="/Game/Maps/M.M")')` (see *Soft object properties* below). |
+| `World: Internal Error - ObjectInstance is null!` (any class name) | The wrapper outlived its object: a level change or a package unload removed it (`Private/PyWrapperObject.cpp`). Fetch the object again. |
 
 ### Editing struct and container values in place (UE 5.9)
 
@@ -192,9 +195,43 @@ for m in mesh.get_editor_property("static_materials"):
 mesh.set_editor_property("static_materials", new)
 ```
 
-Unverified (reported by a third-party editor plugin's documentation, not run here):
-`arr = obj.get_editor_property(n); arr.append(x); obj.set_editor_property(n, arr)` saves
-nothing because the set sees no change. Build a new list, as above.
+**Do not set the array you read back onto its owner.** The array returned by
+`get_editor_property` is a live view of the object's own array (`GetPropertyValue` converts by
+reference, `Private/PyUtil.cpp`). `arr[i] = x` and `arr.append(x)` therefore change the loaded
+object at once, with no change notification and without dirtying its package, and
+`obj.set_editor_property(n, arr)` is then a no-op because the value is identical
+(`EmitPropertyChangeNotifications`, `Private/PyConversion.cpp`). Run headless on 5.9.0 with a
+data asset: after either sequence the package was not in the dirty list,
+`save_loaded_asset(asset)` returned `True`, no file was written, and a second process read the
+old value. Building a new list as above, `arr.edit(i)`, calling `obj.modify()` first, or
+saving with `only_if_is_dirty=False` each reached the disk. The full table is in
+[soft-references.md](soft-references.md).
+
+### Soft object properties load when read
+
+A `TSoftObjectPtr` / `TSoftClassPtr` property has no path-like wrapper in Python. The getter
+(`get_editor_property`, attribute access, a function return value) resolves it with a
+synchronous load (`LoadObjectPropertyValue` in `Private/PyConversion.cpp`, which for a soft
+property is `FSoftObjectPtr::LoadSynchronous`) and returns the object, or `None` for an empty
+field. Reading `row.map` on a row whose field is a `TSoftObjectPtr<UWorld>` therefore loads
+that map package into the editor (seen on 5.9.0: a `World` object came back and the package
+was in memory); a script that only lists such rows loads every map they name.
+
+- **Read the path as text:** `row.export_text()` prints `Map="/Game/Maps/M.M"`, or `Map=None`
+  when empty, and loads nothing.
+- **Write a path as text:** `row_copy.import_text('(Map="/Game/Maps/M2.M2")')` changes only
+  the named field. Its `True` proves nothing (an unknown field name also returns `True`):
+  export again and compare. `set_editor_property("map", None)` on a field whose target is not
+  in memory silently does nothing; use `import_text('(Map=None)')`.
+- **Find the owners first** with the asset registry (`get_referencers` with soft package
+  references): it returns `[]` for no referencers and `None` for an unknown package, and it
+  describes the saved files, not unsaved edits.
+- **Check memory without loading:** `unreal.find_package(name)`, `unreal.find_object(None,
+  path)`, `unreal.ObjectIterator(unreal.World)`.
+
+Worked example (two-row data asset, ambiguity check, empty field, write-back and save,
+proof that no world was loaded, the check before a level change, which calls are stock and
+which need a project helper): [soft-references.md](soft-references.md).
 
 ---
 
@@ -219,40 +256,53 @@ nothing because the set sees no change. Build a new list, as above.
 
 ```python
 les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-les.load_level("/Game/Maps/MyMap")                                          # FAIL policy
-les.load_level("/Game/Maps/MyMap", unreal.LevelEditorUnsavedChangesPolicy.DISCARD)
+les.load_level("/Game/Maps/MyMap")                                          # default: DISCARD
+les.load_level("/Game/Maps/MyMap", unreal.LevelEditorUnsavedChangesPolicy.FAIL)
 les.load_level("/Game/Maps/MyMap", unreal.LevelEditorUnsavedChangesPolicy.SAVE)
 ```
 
-- `ULevelEditorSubsystem::LoadLevel(AssetPath, UnsavedChangesPolicy = Fail)` is new in 5.9
-  (`Editor/LevelEditor/Public/LevelEditorSubsystem.h:210`, enum `ELevelEditorUnsavedChangesPolicy`
-  at :39). With the default `FAIL` it refuses to load and raises a script error naming the
-  dirty map packages — including a `/Temp/...` level your own script created, which gave 13
-  failed `load_level` calls in the jam (`There are unsaved level changes in /Temp/...`).
-  `SAVE` saves (and checks out) first; `DISCARD` loses the changes. Use `DISCARD` only for
-  levels you made; never discard someone else's unsaved map. `unreal.UnsavedChangesPolicy`
-  does not exist.
+- `ULevelEditorSubsystem::LoadLevel(AssetPath, UnsavedChangesPolicy = Discard)`
+  (`Editor/LevelEditor/Public/LevelEditorSubsystem.h:226`, enum `ELevelEditorUnsavedChangesPolicy`
+  at :40): the policy argument is new in 5.9. **In the 5.9.0 release the default is
+  `DISCARD`**: a bare `load_level(path)` loses unsaved level changes without a prompt, as it
+  did before the policy existed. The 5.9 previews defaulted to `FAIL`, so a script written
+  against them may count on a refusal that no longer happens: pass the policy you mean.
+- `FAIL` refuses to load and raises a script error naming the dirty map packages (`There are
+  unsaved level changes in /Temp/...`), including a `/Temp/...` level your own script created.
+  `SAVE` saves (and checks out) first and raises an error when it cannot, for example for a
+  level that was never saved. `DISCARD` loses the changes: use it only for levels you made,
+  never on someone else's unsaved map. `unreal.UnsavedChangesPolicy` does not exist. The
+  editor's `LevelToolset.LoadLevel` tool has its own default, which is still `Fail`
+  ([execute-python-toolset.md](execute-python-toolset.md)).
 - `les.new_level(path)` closes the current level without saving or prompting (5.9, observed
   in the jam). With the path of the level already open it silently keeps that level: use a
   unique `/Temp/<Name>_<ms>` and check `get_editor_world().get_path_name()` afterwards.
-- A map loaded as an asset (`load_asset` on a map, a Level Instance) stays resident; a
-  later level switch with such a map in memory can fatal the editor ("World Memory Leaks").
-  Reported by a third-party plugin's documentation; not reproduced here.
+- A map loaded as an asset stays in memory beside the open level: `load_asset` on a map, a
+  Level Instance, and also **reading a `TSoftObjectPtr<UWorld>` property from Python**, which
+  loads it (above). A later level switch with such a map in memory has been reported to
+  fatal the editor ("World Memory Leaks"). That was not reproduced on 5.9.0: in seven headless
+  full-editor runs a map loaded through the getter was unloaded by the next `load_level`,
+  which returned `True`. `UEditorEngine::Map_Load` unloads other map packages first and is
+  fatal only when an initialised copy of the map being opened survives that
+  (`Editor/UnrealEd/Private/EditorServer.cpp`). Before a level change, list the worlds in
+  memory and unload strays with `EditorLoadingAndSavingUtils.unload_packages`:
+  [soft-references.md](soft-references.md).
 
 ## Dirty packages and saving
 
 - `unreal.Package` has **no** `set_dirty_flag`, `is_dirty` or `mark_package_dirty`.
 - **Inspect:** `unreal.EditorLoadingAndSavingUtils.get_dirty_content_packages()` and
   `get_dirty_map_packages()` (lists of `Package`; `p.get_name()` gives the path)
-  (`Editor/UnrealEd/Public/FileHelpers.h:136-144`).
+  (`Editor/UnrealEd/Public/FileHelpers.h:137-145`).
 - **Mark:** call `obj.modify()` before editing an object (it marks its package dirty and
   records it for undo), or use `set_editor_property`, which does the same.
 - **Save regardless of the flag:** `unreal.EditorAssetLibrary.save_asset(path,
   only_if_is_dirty=False)` / `save_loaded_asset(obj, False)`, or
   `unreal.get_editor_subsystem(unreal.EditorAssetSubsystem).save_asset(path, False)`.
   A script that edits through a path the editor does not track (for example a data
-  controller) may leave the flag unset, and the default `only_if_is_dirty=True` then saves
-  nothing, silently.
+  controller, or item assignment on an array read from the object) may leave the flag unset,
+  and the default `only_if_is_dirty=True` then saves nothing, silently: the call still
+  returns `True` (seen on 5.9.0).
 - **Save everything:** `unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)`
   (maps, content). Look at the dirty lists first in a shared editor: a map someone else left
   dirty is theirs to save or discard.
@@ -320,7 +370,7 @@ unreal.log_error("Fatal script error")
 
 ## Running Python from C++
 
-`IPythonScriptPlugin::ExecPythonCommand(Command)` (`:58`) executes a Python string
+`IPythonScriptPlugin::ExecPythonCommand(Command)` (`:59`) executes a Python string
 synchronously. For richer control use `ExecPythonCommandEx(FPythonCommandEx&)` which
 exposes `EPythonCommandExecutionMode` and `EPythonFileExecutionScope`.
 
@@ -345,7 +395,7 @@ File scopes:
 
 ## Commandlet invocation
 
-`UPythonScriptCommandlet` (`PythonScriptCommandlet.h:10`) runs a script headlessly:
+`UPythonScriptCommandlet` (`PythonScriptCommandlet.h:11`) runs a script headlessly:
 
 ```
 UnrealEditor-Cmd.exe "Project.uproject" -run=pythonscript -script="path/to/script.py"
@@ -374,10 +424,10 @@ the 5.9 MCP server, or it fights the open editor for the port.
 Scripts can be registered to run every time the editor loads the project:
 
 - **Project Settings → Plugins → Python → Startup Scripts**
-  (`UPythonScriptPluginSettings::StartupScripts`, `PythonScriptPluginSettings.h:67`)
+  (`UPythonScriptPluginSettings::StartupScripts`, `PythonScriptPluginSettings.h:81`)
 - **`init_unreal.py`** placed in any `Content/Python` folder of the project or an enabled
   plugin — auto-detected and run before startup scripts.
-- **Additional paths** for `sys.path`: `AdditionalPaths` setting (`:71`) or the
+- **Additional paths** for `sys.path`: `AdditionalPaths` setting (`:85`) or the
   `UE_PYTHONPATH` environment variable (always parsed, even in isolation mode).
 
 ---
@@ -393,10 +443,10 @@ static FVector ScaleUniform(const FVector& V, float Scale);
 // Python: my_vec.scale_uniform(2.0)   — method on FVector
 ```
 
-`ScriptMethodSelfReturn` (`ObjectMacros.h:1726`): for structs, indicates the function
+`ScriptMethodSelfReturn` (`ObjectMacros.h:1727`): for structs, indicates the function
 overwrites the calling struct value (equivalent to `UPARAM(ref)` semantics).
 
-`ScriptMethodMutable` (`ObjectMacros.h:1729`): treat the first const-ref argument as
+`ScriptMethodMutable` (`ObjectMacros.h:1730`): treat the first const-ref argument as
 mutable (equivalent to `UPARAM(ref)` for the struct input).
 
 A function you need from Python but that is `BlueprintInternalUseOnly`, protected, or not a
@@ -413,27 +463,30 @@ Preferences → Python. When enabled, stubs are written to:
 <ProjectDir>/Intermediate/PythonStub/
 ```
 Point your IDE's Python interpreter to this path for full `unreal.*` autocomplete.
-See `PythonScriptPluginSettings.h:91` (`bDeveloperMode`) and the README in
+See `PythonScriptPluginSettings.h:105` (`bDeveloperMode`) and the README in
 `Engine/Plugins/Experimental/PythonScriptPlugin/SphinxDocs/`.
 
 ---
 
 ## Key source files
 
-- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Public/IPythonScriptPlugin.h` — `IPythonScriptPlugin`:15, `ExecPythonCommand`:58, `IsPythonInitialized`:40
-- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Public/PythonScriptTypes.h` — `EPythonCommandExecutionMode`:63, `EPythonFileExecutionScope`:75, `FPythonCommandEx`:99
-- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PythonScriptCommandlet.h` — `UPythonScriptCommandlet`:10
-- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PythonScriptPluginSettings.h` — `StartupScripts`:67, `AdditionalPaths`:71, `bIsolateInterpreterEnvironment`:81, `bDeveloperMode`:91
+- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Public/IPythonScriptPlugin.h` — `IPythonScriptPlugin`:16, `ExecPythonCommand`:59, `IsPythonInitialized`:41
+- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Public/PythonScriptTypes.h` — `EPythonCommandExecutionMode`:64, `EPythonFileExecutionScope`:76, `FPythonCommandEx`:100
+- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PythonScriptCommandlet.h` — `UPythonScriptCommandlet`:11
+- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PythonScriptPluginSettings.h` — `StartupScripts`:81, `AdditionalPaths`:85, `bIsolateInterpreterEnvironment`:95, `bDeveloperMode`:105
 - `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyEngine.cpp` — `get_world_subsystem`, `get_game_instance_subsystem`, `get_local_player_subsystem` (5.9)
 - `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyEditor.cpp` — `get_engine_subsystem`, `get_editor_subsystem`
 - `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyGenUtil.cpp` — `IsScriptExposedFunction` (what is left out), `IsScriptExposedEnumEntry` (hidden enum entries)
-- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyConversion.cpp` — `Cannot nativize ...` / `Cannot pythonize ...` messages
-- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyUtil.cpp` — `is protected and cannot be read`
+- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyConversion.cpp` — `Cannot nativize ...` / `Cannot pythonize ...` messages; `PythonizeProperty_Direct`:1334 (object and soft properties through `LoadObjectPropertyValue`:1397); `EmitPropertyChangeNotifications`:1526 (an identical value is not written)
+- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyUtil.cpp` — `is protected and cannot be read`; `GetPropertyValue`:1935 (containers are returned by reference)
+- `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyWrapperObject.cpp` — `Internal Error - ObjectInstance is null!`:180
+- `Engine/Source/Runtime/CoreUObject/Private/UObject/PropertySoftObjectPtr.cpp` — `FSoftObjectProperty::LoadObjectPropertyValue`:255 (`LoadSynchronous`), `ExportText_Internal`:105 (prints the stored path)
+- `Engine/Source/Editor/UnrealEd/Private/EditorServer.cpp` — `UEditorEngine::Map_Load`:2372 (unloads other map packages :2517, "World Memory Leaks" fatal :2579)
 - `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyWrapperStruct.cpp` — `Cannot set ... on a temporary value`, `edit_property` / `modify_property` on structs
 - `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyWrapperArray.cpp` — `edit`, `edit_each`, `modify` (5.9)
 - `Engine/Plugins/Experimental/PythonScriptPlugin/Source/PythonScriptPlugin/Private/PyWrapperText.cpp` — `unreal.Text` methods (no `+`)
-- `Engine/Source/Editor/LevelEditor/Public/LevelEditorSubsystem.h` — `ELevelEditorUnsavedChangesPolicy`:39, `LoadLevel`:210, `NewLevel`:187
-- `Engine/Source/Editor/UnrealEd/Public/FileHelpers.h` — `UEditorLoadingAndSavingUtils::SaveDirtyPackages`:108, `GetDirtyMapPackages`:136, `GetDirtyContentPackages`:144
+- `Engine/Source/Editor/LevelEditor/Public/LevelEditorSubsystem.h` — `ELevelEditorUnsavedChangesPolicy`:40, `LoadLevel`:226 (default `Discard`), `NewLevel`:202
+- `Engine/Source/Editor/UnrealEd/Public/FileHelpers.h` — `UEditorLoadingAndSavingUtils::SaveDirtyPackages`:109, `GetDirtyMapPackages`:137, `GetDirtyContentPackages`:145, `UnloadPackages`:174
 - `Engine/Source/Runtime/Engine/Public/Subsystems/SubsystemBlueprintLibrary.h` — every getter `BlueprintInternalUseOnly`
-- `Engine/Source/Runtime/CoreUObject/Public/UObject/ObjectMacros.h` — `ScriptName`:1285, `ScriptMethod`:1723, `ScriptMethodSelfReturn`:1726, `ScriptMethodMutable`:1729
-- `Engine/Source/Runtime/CoreUObject/Public/UObject/PropertyAccessUtil.h` — `EPropertyAccessChangeNotifyMode`:51
+- `Engine/Source/Runtime/CoreUObject/Public/UObject/ObjectMacros.h` — `ScriptName`:1286, `ScriptMethod`:1724, `ScriptMethodSelfReturn`:1727, `ScriptMethodMutable`:1730
+- `Engine/Source/Runtime/CoreUObject/Public/UObject/PropertyAccessUtil.h` — `EPropertyAccessChangeNotifyMode`:52

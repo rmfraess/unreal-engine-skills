@@ -2,7 +2,7 @@
 name: ue-landscape-and-foliage
 description: Use when building landscapes, foliage, HISM, or PCG.
 metadata:
-  aliases: "landscape, terrain, foliage, PCG, procedural content generation, grass"
+  aliases: "landscape, terrain, foliage, PCG, procedural content generation, grass, cliff, rock scatter, floating rock, outcrop, hanging mesh, daylight under mesh, footprint check, embed depth, GetHeightAtLocation"
   engine-version: "5.9"
   category: world-building
 ---
@@ -32,6 +32,8 @@ Three complementary systems cover terrain and environment population:
 - Authoring or extending a PCG graph from C++ — subclassing `UPCGSettings`, querying
   `UPCGData`, calling `Generate()`/`Cleanup()` from code.
 - Debugging foliage not rendering, PCG not generating, landscape layer info missing.
+- Placing or scattering cliff and rock meshes on steep terrain under a camera that can fly
+  above and behind them (floating rocks, hanging ends, visible cut backs).
 
 ## Landscape
 
@@ -52,7 +54,7 @@ ALandscape : ALandscapeProxy : APartitionActor
                   └── bool  bEnableNanite                               (LandscapeProxy.h:491)
 ```
 
-`ULandscapeComponent` (`LandscapeComponent.h`:431) extends `UPrimitiveComponent` — it is
+`ULandscapeComponent` (`LandscapeComponent.h`:432) extends `UPrimitiveComponent` — it is
 the renderable, collidable unit of terrain.
 
 ### Heightmap dimensions
@@ -61,27 +63,33 @@ Landscape dimensions are not arbitrary. Each component contains `NumSubsections 
 sections, each `SubsectionSizeQuads` quads wide. Total landscape quads in one axis is
 `NumComponents × ComponentSizeQuads`. The corresponding heightmap vertex count is
 `(NumComponents × ComponentSizeQuads) + 1`. Common valid size: 8129 × 8129 vertices
-(32 × 32 components, 4 sections/component, 63 quads/section). Heights are stored as 16-bit
+(32 × 32 components, 2 × 2 sections/component, 127 quads/section: 32 × 254 + 1). Heights are stored as 16-bit
 values mapping to ±256 m at default Z scale 100.
 
 ### Material layers and `ULandscapeLayerInfoObject`
 
 Each paintable weight layer requires a `ULandscapeLayerInfoObject` data asset
-(`LandscapeLayerInfoObject.h`:59) paired with a `LandscapeLayerBlend` node in the landscape
+(`LandscapeLayerInfoObject.h`:60) paired with a `LandscapeLayerBlend` node in the landscape
 material. Layer weights are stored per-component in weightmap textures.
 
 ```cpp
-// Reading landscape layer weight at runtime (C++ — editor or runtime with proper setup):
-// ULandscapeInfo::GetLayerWeightAtLocation is the key query path.
-// ULandscapeLayerInfoObject holds PhysicalMaterial and layer blend settings.
+// Reading a layer weight at a world location is editor-only:
+//   ULandscapeComponent::GetLayerWeightAtLocation(WorldLoc, LayerInfo)   // LandscapeComponent.h:1263, WITH_EDITOR
+// on the component under the location (ULandscapeInfo::XYtoComponentMap, valid in editor only).
+// ULandscapeInfo and ALandscapeProxy have no layer-weight query. In a game build read the
+// surface instead: ALandscapeProxy::GetPhysicalMaterialAtLocation (LandscapeProxy.h:1102) or
+// a trace hit's physical material. ULandscapeLayerInfoObject holds that PhysicalMaterial.
 ```
+
+Snippet and the run-time routes: [references/landscape.md](references/landscape.md),
+"Runtime C++ queries".
 
 **Edit Layers** (`LandscapeEditLayer.h`) allow non-destructive stacking of sculpt/paint
 operations — each edit layer renders additively/subtractively into the final heightmap.
 
 ### Landscape splines
 
-`ALandscapeSplineActor` (`LandscapeSplineActor.h`:14) owns a `ULandscapeSplinesComponent`
+`ALandscapeSplineActor` (`LandscapeSplineActor.h`:15) owns a `ULandscapeSplinesComponent`
 containing control points and segments. Splines deform terrain beneath them (raise/lower)
 and optionally spawn static meshes along their length as decoration or road surfaces.
 
@@ -121,6 +129,10 @@ foliage painted in that cell.
 | `LandscapeLayers` | Restrict painting to named weight layers |
 | `CullDistance` | Per-instance screen-size cull |
 
+Slope, alignment and position all come from the single trace hit under the pivot. For cliff and
+rock meshes that a camera can fly over or behind, test the whole footprint first:
+[references/grounding-cliffs-and-rocks.md](references/grounding-cliffs-and-rocks.md).
+
 ### HISM internals
 
 `UHierarchicalInstancedStaticMeshComponent` builds a BVH cluster tree over its instances
@@ -129,11 +141,11 @@ Adding/removing instances invalidates the tree; `BuildTreeIfOutdated(bool Async,
 triggers a rebuild (synchronous or async).
 
 Key API (HierarchicalInstancedStaticMeshComponent.h):
-- `AddInstance(Transform, bWorldSpace)`:303 — add one instance; returns index.
-- `AddInstances(Transforms, bReturnIndices, bWorldSpace)`:304 — batch add.
-- `RemoveInstance(Index)`:305 / `RemoveInstances(Indices)`:306 — remove by index.
-- `UpdateInstanceTransform(Index, NewTransform, bWorldSpace, bMarkDirty, bTeleport)`:308.
-- `BuildTreeIfOutdated(Async, ForceUpdate)`:330 — explicit rebuild trigger.
+- `AddInstance(Transform, bWorldSpace)`:304 — add one instance; returns index.
+- `AddInstances(Transforms, bReturnIndices, bWorldSpace)`:305 — batch add.
+- `RemoveInstance(Index)`:306 / `RemoveInstances(Indices)`:307 — remove by index.
+- `UpdateInstanceTransform(Index, NewTransform, bWorldSpace, bMarkDirty, bTeleport)`:309.
+- `BuildTreeIfOutdated(Async, ForceUpdate)`:331 — explicit rebuild trigger.
 
 ```cpp
 // Batch-adding foliage instances from C++ (illustrative):
@@ -156,7 +168,7 @@ HISM->BuildTreeIfOutdated(/*Async=*/false, /*ForceUpdate=*/true);
 
 ### Procedural foliage volumes
 
-`UProceduralFoliageComponent` (`ProceduralFoliageComponent.h`:42) is placed on a volume
+`UProceduralFoliageComponent` (`ProceduralFoliageComponent.h`:43) is placed on a volume
 actor and references a `UProceduralFoliageSpawner`. The spawner holds an array of
 `UFoliageType` entries with competition rules (spread radius, priority). Simulation runs
 at cook/editor time and bakes instances into `AInstancedFoliageActor`s.
@@ -169,9 +181,9 @@ PCG is a shipped plugin at `Engine/Plugins/PCG/`. Enable it in `.uproject` if no
 
 | Type | Header | Role |
 |---|---|---|
-| `UPCGComponent` | `PCGComponent.h`:112 | Runs a graph on its actor; entry point for generate/cleanup |
-| `UPCGGraph` | `PCGGraph.h`:356 | Asset containing nodes and edges |
-| `UPCGGraphInterface` | `PCGGraph.h`:183 | Abstract base for graphs and graph instances |
+| `UPCGComponent` | `PCGComponent.h`:113 | Runs a graph on its actor; entry point for generate/cleanup |
+| `UPCGGraph` | `PCGGraph.h`:357 | Asset containing nodes and edges |
+| `UPCGGraphInterface` | `PCGGraph.h`:184 | Abstract base for graphs and graph instances |
 | `UPCGData` | `PCGData.h` | Base for all spatial/attribute data flowing through the graph |
 | `UPCGPointData` | `Data/PCGPointData.h` | Point cloud — the primary per-instance data type |
 | `UPCGLandscapeData` | `Data/PCGLandscapeData.h` | Samples landscape height/normals/layers |
@@ -261,13 +273,22 @@ graph to, for example, restrict scatter to slope ranges below a threshold.
 - **Nanite landscape + LOD materials** — per-LOD material overrides (`PerLODOverrideMaterials`
   on `ALandscapeProxy`) do not apply to the Nanite mesh; use a single material that works
   at all distances.
+- **Rock or cliff mesh floating, or showing a cut back from the air** — a centre trace passes
+  while the downhill end of a long rotated footprint hangs over a slope break, and Nanite does
+  not close an open scan. Check the footprint against the landscape only (not a bridge or
+  another instance) and sink or reject:
+  [references/grounding-cliffs-and-rocks.md](references/grounding-cliffs-and-rocks.md).
+- **Height query disagrees with the rendered ground** — `ALandscapeProxy::GetHeightAtLocation`
+  and traces read the collision heightfield, not material World Position Offset or
+  displacement: [references/landscape.md](references/landscape.md) "Height queries and what
+  they see".
 
 ## Version notes
 
 - `UFoliageType_InstancedStaticMesh.NaniteOverrideMaterials` was added in UE5 for Nanite
   foliage support.
 - `CleanupLocal(bool bRemoveComponents, bool bSave)` was deprecated in 5.6; use the
-  `bRemoveComponents`-only overload (`PCGComponent.h`:232).
+  `bRemoveComponents`-only overload (`PCGComponent.h`:233).
 - `UPCGComponent.GenerationTrigger = GenerateAtRuntime` enables the runtime generation
   scheduler (new in 5.3+; scheduler policy expanded in 5.6/5.7).
 - Landscape Edit Layers are stable since UE5; the underlying renderer classes
@@ -277,23 +298,27 @@ graph to, for example, restrict scatter to slope ranges below a threshold.
 ## References & source material
 
 Engine source (UE 5.9):
-- `Runtime/Landscape/Classes/Landscape.h` — `ALandscape`:276 (extends `ALandscapeProxy`).
-- `Runtime/Landscape/Classes/LandscapeProxy.h` — `ALandscapeProxy`:450,
-  `LandscapeComponents`:682, `LandscapeMaterial`:604, `ComponentSizeQuads`:924,
-  `SubsectionSizeQuads`:927, `NumSubsections`:930, `bEnableNanite`:491.
-- `Runtime/Landscape/Classes/LandscapeComponent.h` — `ULandscapeComponent`:431.
-- `Runtime/Landscape/Classes/LandscapeLayerInfoObject.h` — `ULandscapeLayerInfoObject`:59.
-- `Runtime/Landscape/Classes/LandscapeSplineActor.h` — `ALandscapeSplineActor`:14.
-- `Runtime/Foliage/Public/FoliageType.h` — `UFoliageType`:105.
-- `Runtime/Foliage/Public/FoliageType_InstancedStaticMesh.h` — `UFoliageType_InstancedStaticMesh`:13.
-- `Runtime/Foliage/Public/InstancedFoliageActor.h` — `AInstancedFoliageActor`:28.
-- `Runtime/Foliage/Public/ProceduralFoliageComponent.h` — `UProceduralFoliageComponent`:42.
+- `Runtime/Landscape/Classes/Landscape.h` — `ALandscape`:277 (extends `ALandscapeProxy`).
+- `Runtime/Landscape/Classes/LandscapeProxy.h` — `ALandscapeProxy`:451,
+  `LandscapeComponents`:683, `LandscapeMaterial`:605, `ComponentSizeQuads`:925,
+  `SubsectionSizeQuads`:928, `NumSubsections`:931, `bEnableNanite`:492,
+  `GetHeightAtLocation`:1101.
+- `Runtime/Landscape/Classes/LandscapeHeightfieldCollisionComponent.h` —
+  `EHeightfieldSource`:33, `ULandscapeHeightfieldCollisionComponent`:42.
+- `Runtime/Landscape/Classes/LandscapeComponent.h` — `ULandscapeComponent`:432,
+  `GetLayerWeightAtLocation`:1263 (`WITH_EDITOR` only).
+- `Runtime/Landscape/Classes/LandscapeLayerInfoObject.h` — `ULandscapeLayerInfoObject`:60.
+- `Runtime/Landscape/Classes/LandscapeSplineActor.h` — `ALandscapeSplineActor`:15.
+- `Runtime/Foliage/Public/FoliageType.h` — `UFoliageType`:106.
+- `Runtime/Foliage/Public/FoliageType_InstancedStaticMesh.h` — `UFoliageType_InstancedStaticMesh`:14.
+- `Runtime/Foliage/Public/InstancedFoliageActor.h` — `AInstancedFoliageActor`:30.
+- `Runtime/Foliage/Public/ProceduralFoliageComponent.h` — `UProceduralFoliageComponent`:43.
 - `Runtime/Engine/Classes/Components/HierarchicalInstancedStaticMeshComponent.h` —
-  `UHierarchicalInstancedStaticMeshComponent`:135, `AddInstance`:303, `AddInstances`:304,
-  `RemoveInstance`:305, `UpdateInstanceTransform`:308, `BuildTreeIfOutdated`:330.
-- `Plugins/PCG/Source/PCG/Public/PCGComponent.h` — `UPCGComponent`:112,
-  `Generate()`:253, `Cleanup()`:257, `GenerateLocal()`:221, `GenerationTrigger`:327.
-- `Plugins/PCG/Source/PCG/Public/PCGGraph.h` — `UPCGGraph`:356, `UPCGGraphInterface`:183.
+  `UHierarchicalInstancedStaticMeshComponent`:136, `AddInstance`:304, `AddInstances`:305,
+  `RemoveInstance`:306, `UpdateInstanceTransform`:309, `BuildTreeIfOutdated`:331.
+- `Plugins/PCG/Source/PCG/Public/PCGComponent.h` — `UPCGComponent`:113,
+  `Generate()`:254, `Cleanup()`:258, `GenerateLocal()`:222, `GenerationTrigger`:328.
+- `Plugins/PCG/Source/PCG/Public/PCGGraph.h` — `UPCGGraph`:357, `UPCGGraphInterface`:184.
 - `Plugins/PCG/Source/PCG/Public/Data/PCGLandscapeData.h` — `UPCGLandscapeData`,
   `FPCGLandscapeDataProps` (layer weights, height-only mode, GPU sampling).
 - `Plugins/PCG/Source/PCG/Public/Data/PCGPointData.h` — `UPCGPointData`.
@@ -312,9 +337,16 @@ Official docs (UE 5.8):
 
 Deep-dive references in this skill:
 - [references/landscape.md](references/landscape.md) — component/section math, material layer
-  setup, edit layers, splines, Nanite landscape, runtime queries.
+  setup, edit layers, splines, Nanite landscape, runtime queries, height queries
+  (`GetHeightAtLocation`) and what they do not see.
 - [references/foliage-and-hism.md](references/foliage-and-hism.md) — HISM internals, foliage
-  type hierarchy, procedural foliage volumes, scalability, World Partition foliage.
+  type hierarchy, placement rules the Foliage tool applies (trace, slope filter, align to
+  normal, Z offset, collision with world), procedural foliage volumes, scalability, World
+  Partition foliage.
+- [references/grounding-cliffs-and-rocks.md](references/grounding-cliffs-and-rocks.md) —
+  placing cliff scans and rock outcrops for a camera that can fly behind them: facade versus
+  closed outcrop, footprint support check with a worked numerical example, what the ground
+  query must include, editor review, when the cliff belongs on the landscape.
 - [references/pcg.md](references/pcg.md) — PCG graph authoring, element/settings subclassing,
   landscape data queries, runtime generation, partitioned generation.
 

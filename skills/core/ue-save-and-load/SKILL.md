@@ -2,7 +2,7 @@
 name: ue-save-and-load
 description: Use when saving or loading games with USaveGame slots.
 metadata:
-  aliases: "save game, savegame, USaveGame, save system, persistence, load game, serialization"
+  aliases: "save game, savegame, USaveGame, save system, persistence, load game, serialization, checkpoint, layout revision, level rename, replaced map, package redirect, CoreRedirects, slot index, save migration, PIE prefix, UEDPIE"
   engine-version: "5.9"
   category: systems
 ---
@@ -17,6 +17,8 @@ actual file I/O is delegated to `ISaveGameSystem`, which is swapped per platform
 
 - Saving and restoring player progress, inventory, world flags, or per-player settings.
 - Checking whether a save slot exists; deleting or enumerating slots; multiple slot/profile flows.
+- Keeping old saves valid after a level was renamed or rebuilt: a checkpoint that lands inside
+  terrain or clears the wrong actors, package redirects, layout revisions.
 - Serializing runtime actor state (dynamic objects) into a byte array inside a SaveGame object.
 - Migrating save data after adding or removing fields.
 - Understanding what goes in a `USaveGame` vs. config (`UGameUserSettings`/`.ini`).
@@ -118,7 +120,7 @@ OnLoaded.BindUObject(this, &AMyGameMode::HandleLoadComplete);
 UGameplayStatics::AsyncLoadGameFromSlot(TEXT("Slot0"), 0, OnLoaded);
 ```
 
-Both delegates are declared in `Kismet/GameplayStatics.h`:43-47.
+Both delegates are declared in `Kismet/GameplayStatics.h`:44-48.
 
 ## Serializing actor state (UPROPERTY(SaveGame) + FMemoryWriter)
 
@@ -180,12 +182,14 @@ Declared in `Runtime/Engine/Classes/GameFramework/SaveGame.h`:47-226.
 
 - Add `UPROPERTY() int32 SaveVersion = 1;` from day one. Increment when the schema changes.
 - Adding a `UPROPERTY` is backward-compatible (missing fields load as their C++ default).
-- Renaming or removing a field is a **breaking change** — handle it in load logic:
+- Renaming or removing a field is a **breaking change** — handle it in load logic. Call the
+  migration yourself after the load returns: `PostLoad` does not run for an object loaded from
+  a slot (`NewObject` + `Serialize`, `Runtime/Engine/Private/GameplayStatics.cpp`:2310).
 
 ```cpp
-void UMySaveGame::PostLoad()
+// Called right after LoadGameFromSlot returns the object.
+void UMySaveGame::MigrateAfterLoad()
 {
-    Super::PostLoad();
     if (SaveVersion < 2)
     {
         // e.g. migrate OldField → NewField
@@ -197,6 +201,13 @@ void UMySaveGame::PostLoad()
 
 - For `ULocalPlayerSaveGame`, override `GetLatestDataVersion()` and do fixup in `HandlePostLoad`.
 - Always null-check the loaded object — a corrupt or mismatched save returns `nullptr`.
+- A renamed level and a *replaced* level look the same in a save. A `[CoreRedirects]` package
+  redirect never rewrites `FString` / `FName` keys in a save and does nothing for the
+  checkpoint transform and actor ids stored beside a level key. Stamp each checkpoint with a
+  per-level layout revision; on a mismatch remap by an explicit table or restart that mission,
+  keeping progress. Worked migration, idempotence, slot index and "could not read" versus
+  "checkpoint dropped on purpose":
+  [references/level-layout-migration.md](references/level-layout-migration.md).
 
 ## What to save (design)
 
@@ -224,6 +235,12 @@ void UMySaveGame::PostLoad()
 - **Mismatched slot name / UserIndex** — save and load must use the exact same pair.
 - **`UPROPERTY(Transient)` fields** — explicitly excluded from all serialization; use this for
   cache/derived data you recompute on load.
+- **Migration in `PostLoad` never runs** — a slot load is `NewObject` + `Serialize`; call the
+  migration explicitly after `LoadGameFromSlot` (or use `ULocalPlayerSaveGame::HandlePostLoad`).
+- **Checkpoint inside terrain, or unrelated actors marked cleared, after a map was replaced** —
+  the level key still resolves (rename map, redirect, or key normalisation) but the checkpoint
+  was captured in the old layout. See
+  [references/level-layout-migration.md](references/level-layout-migration.md).
 
 ## Version notes
 
@@ -240,12 +257,12 @@ void UMySaveGame::PostLoad()
 Engine source (UE 5.9, under `Engine/Source/`):
 - `Runtime/Engine/Classes/GameFramework/SaveGame.h` — `USaveGame` (abstract, `Blueprintable`);
   `ULocalPlayerSaveGame` with versioning hooks:47-226.
-- `Runtime/Engine/Classes/Kismet/GameplayStatics.h` — `CreateSaveGameObject`:1073,
-  `SaveGameToMemory`:1083, `SaveDataToSlot`:1092, `AsyncSaveGameToSlot`:1104,
-  `SaveGameToSlot`:1116, `DoesSaveGameExist`:1124, `LoadGameFromMemory`:1131,
-  `LoadDataFromSlot`:1140, `AsyncLoadGameFromSlot`:1151, `LoadGameFromSlot`:1160,
-  `DeleteGameInSlot`:1180. Delegates `FAsyncSaveGameToSlotDelegate` /
-  `FAsyncLoadGameFromSlotDelegate`:43-47.
+- `Runtime/Engine/Classes/Kismet/GameplayStatics.h` — `CreateSaveGameObject`:1074,
+  `SaveGameToMemory`:1084, `SaveDataToSlot`:1093, `AsyncSaveGameToSlot`:1105,
+  `SaveGameToSlot`:1117, `DoesSaveGameExist`:1125, `LoadGameFromMemory`:1132,
+  `LoadDataFromSlot`:1141, `AsyncLoadGameFromSlot`:1152, `LoadGameFromSlot`:1161,
+  `DeleteGameInSlot`:1181. Delegates `FAsyncSaveGameToSlotDelegate` /
+  `FAsyncLoadGameFromSlotDelegate`:44-48.
 - `Runtime/Engine/Public/SaveGameSystem.h` — `ISaveGameSystem` interface: `SaveGame`,
   `LoadGame`, `DeleteGame`, `DoesSaveGameExist`, async variants; `FGenericSaveGameSystem`
   (writes `Saved/SaveGames/<Name>.sav`).
@@ -257,7 +274,7 @@ Engine source (UE 5.9, under `Engine/Source/`):
   `FObjectAndNameAsStringProxyArchive`: serializes `UObject*` and `FName` as strings; wrap
   around `FMemoryWriter`/`FMemoryReader` for actor state capture.
 - `Runtime/Core/Public/Serialization/MemoryWriter.h` — `FMemoryWriter` (32-bit index):100-106.
-- `Runtime/Core/Public/Serialization/MemoryReader.h` — `FMemoryReader`:16-69.
+- `Runtime/Core/Public/Serialization/MemoryReader.h` — `FMemoryReader`:17-70.
 
 Official docs (UE 5.8, verified live):
 - Saving and Loading Your Game —
@@ -270,5 +287,9 @@ Deep-dive references in this skill:
   multi-actor capture/restore pattern, UPROPERTY(SaveGame) mechanics, FArchive internals.
 - [references/versioning-and-migration.md](references/versioning-and-migration.md) — version
   strategy, migration patterns, ULocalPlayerSaveGame versioning, platform considerations.
+- [references/level-layout-migration.md](references/level-layout-migration.md) — level rename
+  versus level replacement: what a package redirect does and does not rewrite in a save, PIE
+  prefixes in stored keys, custom versions versus a layout revision, read failure versus an
+  incompatible checkpoint, a worked idempotent campaign-save migration with a table of cases.
 
 Related skills: `ue-subsystems`, `ue-gameplay-framework`, `ue-data-driven-design`, `ue-core-types-and-containers`.

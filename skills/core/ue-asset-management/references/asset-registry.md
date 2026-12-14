@@ -50,11 +50,11 @@ All declared in `IAssetRegistry.h`:
 
 | Method | Signature summary | Line |
 |---|---|---|
-| `GetAssetsByClass` | `(FTopLevelAssetPath, TArray<FAssetData>&, bool bSubClasses)` | 335 |
-| `GetAssetsByPath` | `(FName PackagePath, TArray<FAssetData>&, bool bRecursive)` | 311 |
-| `GetAssetsByPackageName` | `(FName PackageName, TArray<FAssetData>&)` | 298 |
-| `GetAssetsByTags` | `(TArray<FName> Tags, TArray<FAssetData>&)` | 343 |
-| `GetAssetsByTagValues` | `(TMultiMap<FName,FString>, TArray<FAssetData>&)` | 351 |
+| `GetAssetsByClass` | `(FTopLevelAssetPath, TArray<FAssetData>&, bool bSubClasses)` | 336 |
+| `GetAssetsByPath` | `(FName PackagePath, TArray<FAssetData>&, bool bRecursive)` | 312 |
+| `GetAssetsByPackageName` | `(FName PackageName, TArray<FAssetData>&)` | 299 |
+| `GetAssetsByTags` | `(TArray<FName> Tags, TArray<FAssetData>&)` | 344 |
+| `GetAssetsByTagValues` | `(TMultiMap<FName,FString>, TArray<FAssetData>&)` | 352 |
 
 ```cpp
 // Find all UStaticMesh assets including subclasses:
@@ -76,7 +76,7 @@ Filter.bRecursivePaths = true;
 Filter.bRecursiveClasses = true;           // include UStaticMesh subclasses too
 
 TArray<FAssetData> Results;
-AR.GetAssets(Filter, Results);             // IAssetRegistry.h:363
+AR.GetAssets(Filter, Results);             // IAssetRegistry.h:364
 ```
 
 An asset passes the filter when it satisfies **all** populated components. Within each component
@@ -107,17 +107,27 @@ Find what an asset depends on (hard/soft references to other packages):
 ```cpp
 TArray<FName> Deps;
 AR.GetDependencies(FName("/Game/Weapons/W_Rifle"), Deps,
-    UE::AssetRegistry::EDependencyCategory::Package);   // IAssetRegistry.h:517
+    UE::AssetRegistry::EDependencyCategory::Package);   // IAssetRegistry.h:518
 ```
 
 Find which assets reference a given package:
 ```cpp
 TArray<FName> Refs;
 AR.GetReferencers(FName("/Game/Materials/M_Metal"), Refs,
-    UE::AssetRegistry::EDependencyCategory::Package);   // IAssetRegistry.h:580
+    UE::AssetRegistry::EDependencyCategory::Package);   // IAssetRegistry.h:581
 ```
 These are graph queries and can be slow for deep dependency trees. Run offline (editor/commandlet)
 or cache results rather than calling per-frame.
+
+From editor Python the same queries are `registry.get_referencers(package, options)` and
+`get_dependencies(package, options)` with an `unreal.AssetRegistryDependencyOptions`
+(`K2_GetReferencers`, `IAssetRegistry.h:612`; options struct :147). Seen on UE 5.9.0 with soft
+package references only: a list of package names, `[]` for a package nothing refers to,
+`None` for a package the registry does not know, and no asset loaded. The answer is the state
+on disk: an unsaved edit does not show, and a save made earlier in the same script showed only
+after `scan_modified_asset_files`. A worked example that finds the owners of a soft map
+reference this way and edits the field without loading the map is in
+[soft object fields in editor Python](../../ue-editor-scripting-and-python/references/soft-references.md).
 
 ## Async discovery and change callbacks
 

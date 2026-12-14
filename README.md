@@ -23,7 +23,7 @@ correct in Unreal*, not which third-party tool to operate.
 
 | Item | Value |
 |---|---|
-| Primary engine version | **UE 5.9** (default install `C:\Program Files\Epic Games\UE_5.9`) |
+| Primary engine version | **UE 5.9.0 release** (changelist 61469031; default install `C:\Program Files\Epic Games\UE_5.9`) |
 | Engine source for cross-ref | 5.9 (binary install incl. source); a 5.8 install kept for version diffing |
 | Engine source root (5.9) | `C:\Program Files\Epic Games\UE_5.9\Engine\Source` |
 
@@ -33,6 +33,36 @@ The library was written against 5.8 and moved to 5.9 in 2026-11: every cited pat
 added for 5.9 (Wasm, AI toolsets, editor Python, PIE, Sequencer Python, StateTree, MetaHumans
 at run time) were checked against 5.9 headers. Older text written for 5.8 was not re-reviewed
 line by line for behaviour changes; version notes say where a difference is known.
+
+That move was made on a 5.9 preview build. In 2026-12 the library was taken to the **5.9.0
+release**:
+
+- **Re-checked:** every AI toolset name, tool name and parameter shape the skills quote, against
+  the release source and a tool list read from a blank 5.9.0 editor; the engine plugin names;
+  the bundled Python (now 3.13, in `Engine/Binaries/ThirdParty/Python3/3.13/Win64`); and every
+  cited path (`check-citations.mjs`). What moved is listed in `ue-ai-toolsets` ("Engine toolsets
+  in the 5.9.0 release"): the console and log toolsets, the MetaHuman Animator tools, the input
+  tool's arguments, and the toolsets that are new, one of which runs shell commands and is on by
+  default. `ue-editor-scripting-and-python` has the two editor Python changes: the interpreter,
+  and `LevelEditorSubsystem.load_level`, which now discards unsaved level changes by default.
+- **Not re-checked:** no tool was called and no cook was run on the release, so results marked
+  as observed are still the earlier observations. One toolset name (the MetaHuman Animator
+  scripting subsystem) was derived from source and is marked so where it is used. Skill text
+  outside the toolset, editor Python, PIE, MetaHuman run-time and Wasm skills was not re-read.
+- **Line numbers:** re-mapped from the preview to the release across the library. The release
+  added one licence line at the top of every source file and changed some files further, so
+  each cited line was moved by the preview-to-release diff of its file. About 4,200 citations
+  in about 190 files were moved and confirmed by content: the symbol named beside the citation
+  is on the new line, or within two lines of it, in the release source. Another 151 name a file
+  but no symbol (line ranges, "see :N"); they were moved by the same diff without that check.
+  About 350 citations in 74 files were left as written, because the file, or a symbol to check
+  against, could not be settled, or because the cited line itself changed in the release. Most
+  of those are in `ue-metahuman-animator`, `ue-hair-and-grooms`, `ue-metahuman-live-link` and
+  `ue-mover-movement-system`. Treat them as possibly still the preview's numbers, at least one
+  line low. Citations added after the release was installed were written against it and were
+  not touched. `check-citations.mjs` checks that a cited path exists and that a line number
+  after a full path is inside the file, not that the line holds the symbol: where a number and
+  a symbol disagree, trust the symbol.
 
 ## Repository layout
 
