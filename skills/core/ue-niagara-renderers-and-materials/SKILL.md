@@ -20,7 +20,7 @@ Use `ue-niagara-vfx` for the system, emitter, component, and gameplay parameter 
 
 Sprite and mesh size are separate particle attributes. Changing sprite size will not scale a mesh renderer; use the mesh scale attribute or a mesh-specific scale module. Particle color affects a mesh only when its material consumes particle color (or a bound equivalent). Check the material's shading and blend mode before diagnosing a missing Niagara color curve.
 
-For ribbons, decide whether the trail follows moving particles or forms a deliberate beam between endpoints. Supply enough points for a smooth curve, but cap spawn rate and lifetime so old segments do not linger. On teleports, respawns, or abrupt attachment changes, reset or replace the trail to avoid a line across the scene. If multiple ribbons share an emitter, bind and test their ribbon IDs and ordering rather than relying on incidental particle order.
+For ribbons, decide whether the trail follows moving particles or forms a deliberate beam between endpoints. Supply enough points for a smooth curve, but cap spawn rate and lifetime so old segments do not linger. On teleports, respawns, or abrupt attachment changes, reset or replace the trail to avoid a line across the scene. If multiple ribbons share an emitter, bind and test their ribbon IDs and ordering rather than relying on incidental particle order. A wide camera-facing ribbon with one quad across its width can fold at a tight bend and pull an interpolated bright core off the path; use an even `WidthSegmentationCount` so a vertex row lies on the centreline, and only where width and curvature need the extra triangles.
 
 ## Material and animation design
 

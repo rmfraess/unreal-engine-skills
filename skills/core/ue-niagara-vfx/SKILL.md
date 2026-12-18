@@ -207,6 +207,7 @@ for rare or once-per-level effects.
   Check for null before calling `Set*`.
 - **Cascade assets** — `UParticleSystem` and `UParticleSystemComponent` are legacy; new work
   should use Niagara. The Cascade-to-Niagara Converter plugin (editor-only) assists migration.
+- **Stepping a component by hand:** `FNiagaraSystemInstance::AdvanceSimulation` does nothing while the instance is paused (`NiagaraSystemInstance.cpp:993`). For deterministic stepping use `SetForceSolo(true)`, set inputs before `Activate(true)`, turn the component tick off (`SetComponentTickEnabled(false)`) instead of pausing, and prime spawn bursts with one tiny step before reading Particle Update output.
 
 ## Version notes
 

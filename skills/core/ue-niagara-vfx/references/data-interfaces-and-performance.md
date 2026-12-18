@@ -81,6 +81,8 @@ UNiagaraFunctionLibrary::SetTextureObject(
 These helpers write to the component's override parameter store; the DI is updated on the next
 tick. The DI name must match the User Parameter name exactly.
 
+- **Array DIs (`NiagaraDataInterfaceArray*`):** the `float_data`/`int_data` property is editor template input; reading it back proves nothing about simulation, GPU upload or rendering. Read and write a component's arrays with `UNiagaraDataInterfaceArrayFunctionLibrary` (`get/set_niagara_array_*`) and inspect particles with `UNiagaraSimCacheFunctionLibrary::CaptureNiagaraSimCacheImmediate` plus a rendered capture.
+
 ## Niagara Data Channels (5.3+)
 
 Data Channels (`NiagaraDataChannel.h`) allow multiple Niagara Systems to share data without
@@ -176,3 +178,4 @@ provides:
   support on GPU. Use CPU if you need exact collision response.
 - **Unlimited instances** — without an `UNiagaraEffectType`, there is no instance cap.
   Assign an effect type to all systems that may be spawned repeatedly.
+- **Editor-world array DI writes restart the system:** in a non-game world `UNiagaraDataInterfaceArray::CreateAndSetVariant` duplicates the DI and calls `ReinitializeSystem()` on an active component (`NiagaraDataInterfaceArray.cpp:176-196`). Per-frame array writes in the editor are discrete restarts, not playback; upload a clip once before `Activate()` or test in a game world.

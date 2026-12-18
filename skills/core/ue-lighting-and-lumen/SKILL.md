@@ -219,6 +219,9 @@ On `ULocalLightComponent`:
   `LightFunctionMaterial` (only Directional/Point/Spot do).
 - **Lightmap UVs for baked lighting** — if you fall back to Lightmass, meshes must
   have a valid lightmap UV channel or shadows bake black.
+- **`AttenuationRadius` is not visible reach** — with inverse-squared falloff the window
+  `(1 - (d/R)^4)^2` reaches zero at R, and its last stretch is usually too dim to change a
+  pixel. Set the radius wider than the reach you want and calibrate it from a render.
 
 ## Version notes
 

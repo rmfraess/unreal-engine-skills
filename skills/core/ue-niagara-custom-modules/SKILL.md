@@ -16,6 +16,8 @@ Choose the stage by when the value must change: emitter setup for emitter-level 
 
 Keep a custom graph narrow. For example, a follower module can read leader-particle position through a Particle Attribute Reader, combine it with a per-particle offset, and write the follower position. Define the leader emitter binding and behavior when no valid leader exists. Ensure both emitters use compatible simulation targets and that the data is available at the stage where it is read. Do not assume an emitter name, particle ID, or event stream is valid merely because the graph compiles.
 
+- **Data Interface user parameters (UE 5.9):** `NiagaraToolset_System.AddUserVariables` stores defaults through `FNiagaraParameterStore::SetParameter_InternalUseOnly`, which logs an error and returns for Data Interfaces; the call still succeeds. Read `User.<Name>` as a typed Map Get in the scratch module so compilation exposes it, then confirm with `GetUserVariables` after reloading from disk.
+
 ## Event-driven secondary effects
 
 For rain splashes or other contact effects, a collision event can spawn a smaller secondary emitter at the contact position. Confirm the selected event handler, source emitter, persistent-ID requirements where applicable, and CPU/GPU support in the current UE version and emitter setup. Bound events per frame and particles per event; dense rain should not create an unbounded splash system. Use collision position and normal to orient a splash or ripple, then let size and opacity decay independently. If GPU simulation or platform constraints make events unsuitable, use an alternate visual method rather than depending on an unsupported event path.

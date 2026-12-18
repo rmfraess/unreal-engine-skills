@@ -272,12 +272,20 @@ hardcode `GConsoleManager->FindTConsoleVariableDataFloat` calls in game logic.
   paired `bOverride_` flag when applied programmatically.
 - **Scene capture every frame at full res** — sets up a full render pass; throttle with
   `bCaptureEveryFrame = false` and call `CaptureScene()` selectively.
+- **ShowOnly captures still draw sky, fog and post:** `PRM_UseShowOnlyList` filters primitives
+  only. For an ID or isolated-effect capture also disable the `Atmosphere`, `Fog`, `Cloud`,
+  `VolumetricFog`, `SkyLighting`, `AntiAliasing`, `EyeAdaptation`, `PostProcessing` and
+  `LightShafts` show flags (`SetShowFlagSettings`).
 - **TSR ghosting on fast-moving thin geometry** — increase `r.TSR.History.ScreenPercentage`
   or switch to TAAU for that camera.
 - **Hardcoding r.* cvars in C++** — use Device Profiles / scalability ini groups; see
   `ue-profiling-and-optimization`.
 - **Mismatched shadows** — Nanite + Lumen expect VSM; mixing Nanite with shadow maps can
   produce shadow resolution mismatches. Prefer VSM for Nanite-heavy scenes.
+- **UE 5.9 PNG export trailing bytes:** `FImageUtils::ExportRenderTarget2DAsPNG` serializes
+  `CompressedData.GetAllocatedSize()` (the buffer capacity), so files can carry bytes after
+  `IEND` and FFmpeg reports `chunk too big`. Check the signature and chunk CRCs and truncate
+  after the first valid `IEND` before encoding.
 
 ## Version notes
 
