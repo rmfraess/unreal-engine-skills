@@ -91,7 +91,61 @@ switches you can have up to 2^N permutations. Keep the set of actually-used
 combinations small — even a dozen unused permutations waste compile time and disk.
 
 **Static Component Mask Parameter** is a similar node that selects which RGBA
-channel(s) to pass through, also resolved at compile time.
+channel(s) to pass through, also resolved at compile time. Each distinct mask
+value an instance picks is another static permutation; prefer the dynamic
+alternative below.
+
+### Cheaper than a switch: `If`, scalar enums, `ChannelMaskParameter`
+
+Reserve `StaticSwitch` / `StaticBool` for branches that gate **texture samples**
+or **heavy, rarely used math**, where eliminating the dead branch pays for the
+extra permutation. For everything else, keep one shader and drive it with a
+dynamic value:
+
+- **`If` for cheap logic** (UV select, tint, simple blend). Feed a scalar
+  parameter into `A`, set `B = 0.5` (the `ConstB` property when the `B` pin is
+  unwired), wire the two results into `A > B` and `A < B` (both are required),
+  and leave **`A == B` unconnected**. UE 5.9 then compiles
+  `select(A >= B, Greater, Less)`; connecting `A == B` instead adds an
+  `abs(A - B) > Threshold` test (`UMaterialExpressionIf::Compile`,
+  `MaterialExpressions.cpp:11460-11504`; `HLSLMaterialTranslator.cpp:6654-6705`).
+  A 0/1 scalar parameter works as the toggle; chain `If` nodes for more than two
+  modes. With analytic derivatives enabled the translator takes
+  `DerivativeAutogen.GenerateIfFunc` first (`:6649-6652`); check the compiled HLSL
+  if the exact output matters. This adds no static permutation, but both input branches may still be
+  evaluated per pixel on the GPU, so do not use it to skip expensive
+  texture or math work and profile instruction count and GPU time.
+- **Scalar parameter with an enum.** Set the Scalar Parameter's `ControlType`
+  to `Enumeration` and assign a `UserDefinedEnum` (or an object implementing
+  `IMaterialEnumerationProvider`) to `Enumeration`; the instance editor shows a
+  named dropdown and the graph still receives a scalar (`ControlType`,
+  `Enumeration`: `MaterialExpressionScalarParameter.h:18-53`). `EnumerationIndex`
+  instead lets the instance supply the enum type. Feed the scalar into `If`
+  nodes (above) to select the branch with no extra permutation.
+- **`ChannelMaskParameter` instead of `StaticComponentMaskParameter`.** It
+  compiles as a dot product of the input against a vector parameter
+  (`UMaterialExpressionChannelMaskParameter::Compile`,
+  `MaterialExpressions.cpp:8637-8651`), so instances pick channels with no
+  permutation. To merge several channels use `saturate(dot(Texture.RGB, MaskParam))`.
+  The input is cast to `float4`, so the mask vector's components select R, G, B
+  and A.
+
+### WPO, PDO, anisotropy and displacement
+
+Do not add a static switch solely to zero out World Position Offset, Pixel
+Depth Offset, anisotropy or displacement. With `r.Material.UseShaderCompilationParameters`
+at its default `1` (a read-only cvar, so set it in ini, not at runtime), UE 5.8+
+fills `FMaterialShaderParameters` from the **translation output**
+(`bUsesWorldPositionOffset`, `bUsesPixelDepthOffset`, `bUsesAnisotropy`,
+`bUsesDisplacement`) instead of from which pins are connected
+(`MaterialShared.cpp:165-169,6360-6365,6386-6394`). The translator treats a
+property whose compiled value is its constant default as unused
+(`IsMaterialPropertyUsed`, `HLSLMaterialTranslator.cpp:2789-2810,1742-1751`), so a pin left
+unconnected or folded to the default adds no vertex-position or depth-write
+variant. Two details: a property returned through a `Return Material Attributes`
+expression always counts as used (`:2794-2798`), and Displacement's "unused" default is
+`-1`, not zero, so a displacement pin folded to `0` still counts as used (`:1748-1751`).
+Leave the cvar at `1`.
 
 ## Material attributes — layer-friendly wiring
 
@@ -167,3 +221,13 @@ times.
 The **PSO Precache** system (UE 5.4+, present in 5.8) precompiles Pipeline State
 Objects at load time instead of on first draw, eliminating in-game hitches.
 Materials can opt into precaching via `PSOPrecacheMaterial.h`.
+
+## Source and attribution
+
+The `If` / scalar-enum / `ChannelMaskParameter` / WPO guidance adapts
+[@SpankySully, *unreal-skills*](https://github.com/spankysully/unreal-skills)
+(`shader-permutation-reduction.md`), licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); rewritten and re-checked against
+UE 5.9 source (`HLSLMaterialTranslator.cpp`, `MaterialExpressions.cpp`, `MaterialShared.cpp`,
+`MaterialExpressionScalarParameter.h`), where the engine source wins. Python graph-edit rules
+live in [editor-python-graph-editing.md](editor-python-graph-editing.md).

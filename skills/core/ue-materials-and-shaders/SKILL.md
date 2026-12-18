@@ -181,12 +181,42 @@ default material instead. Each enabled flag adds one or more shader permutations
 
 Enable only what the content actually uses; extra usages silently grow compile time.
 
+**Keep parent usage flags minimal.** A flag set on the parent reaches every child
+instance unless that instance overrides it, so each extra flag multiplies permutations
+across the whole family.
+
+- **Turn off automatic usage setting.** New materials copy
+  `r.Material.DefaultAutoMaterialUsage` (default `1`, `EditorFactories.cpp:298`; Project
+  Settings > Rendering, `RendererSettings.h:1389-1393`) into `bAutomaticallySetUsageInEditor`
+  at creation (`EditorFactories.cpp:532`), so the editor silently enables a flag whenever the
+  material is assigned to a new content type. Set the cvar to `0` for new materials and untick
+  `bAutomaticallySetUsageInEditor` (`Material.h:944`) on existing masters.
+- **Put rare usages (Cloth, Nanite, Niagara) on the instances that need them.**
+  `MaterialEditingLibrary.set_material_usage_override(mic, usage, override=True, value=True)`
+  and `has_material_usage_override(mic, usage)` take a `MaterialInstanceConstant`
+  (`MaterialEditingLibrary.h:289-300`, `.cpp:1113-1168`). Passing `override=False` drops the
+  override and re-reads the parent value. An instance's effective flags are the parent's, plus
+  flags overridden on, minus flags overridden off, so a child can also switch an inherited parent flag
+  off (`MaterialInstance.cpp:2722-2729`). `set_base_material_usage` takes a `UMaterial*` only
+  (`MaterialEditingLibrary.cpp:1095`) and recompiles the master, so it cannot target an instance.
+- **UI, Niagara and sprite materials:** turn off `Used With Static Mesh`
+  (`MATUSAGE_StaticMesh`) unless the material is also applied to static meshes. For UI use
+  Content Browser **Create UI Material**, which sets `MD_UI`, turns the flag and automatic
+  usage setting off at creation (`UUIMaterialFactoryNew`, `EditorFactories.cpp:597-606`); see
+  `ue-umg-and-slate`.
+- **When you duplicate a master**, strip the inherited flags the new material does not use.
+
 ## Performance guidance
 
 - **Prefer instances**: fewer base materials = fewer shader permutations = less
   compile time and PSO count.
 - **Static Switch parameters**: feature toggles compiled per MIC — zero runtime
-  branch cost. Minimize the total number of static switch combinations in use.
+  branch cost. Minimize the total number of static switch combinations in use, and
+  reserve them for branches that gate texture samples or heavy, rarely used math. For
+  cheap logic use an `If` node with `A == B` unconnected, a scalar `Enumeration`
+  parameter for mode dropdowns, and `ChannelMaskParameter` instead of
+  `StaticComponentMaskParameter`; see
+  [references/material-graph-and-domains.md](references/material-graph-and-domains.md).
 - **Instruction count**: visible in the material stats panel; keep pixel shaders
   well under a few hundred instructions for mobile.
 - **Texture samplers**: each material stage has a hard platform limit (typically
@@ -209,7 +239,13 @@ Enable only what the content actually uses; extra usages silently grow compile t
 - **Two-collection limit**: a single material graph can reference at most two
   `UMaterialParameterCollection` assets.
 - **Static switch combinations**: each unique combination is a separate compiled
-  shader. With N static switches you can have 2^N permutations.
+  shader. With N static switches you can have 2^N permutations. Do not add a switch
+  just to zero WPO, PDO, anisotropy or displacement (UE 5.8+ translates first).
+- **Parent usage flags multiply across instances**: leave automatic usage setting off
+  and use per-instance overrides for rare usages (see "Usage flags").
+- **Python graph edits vs an open Material Editor tab**: `MaterialEditingLibrary` edits the
+  asset, the open editor edits a preview copy, and saving from the editor overwrites the
+  script's work. Close the tab first (see "Editing graphs from editor Python").
 - **MID lifetime**: hold the returned `UMaterialInstanceDynamic*` in a
   `UPROPERTY()` member or it will be garbage-collected.
 
@@ -225,6 +261,32 @@ blend modes are also Substrate-only. Non-Substrate projects should ignore these.
 
 See [references/material-graph-and-domains.md](references/material-graph-and-domains.md)
 for a Substrate overview.
+
+## Editing graphs from editor Python
+
+`unreal.MaterialEditingLibrary` (UE 5.9) edits the asset directly. Full rules, with the
+named-reroute API and orphan-parameter guard, in
+[references/editor-python-graph-editing.md](references/editor-python-graph-editing.md);
+the short version:
+
+- **Close any open Material Editor tab first, and confirm it closed**
+  (`AssetEditorSubsystem.close_all_editors_for_asset(mat)`). The open editor works on a
+  preview copy; saving it overwrites script edits and `refresh_material_editor` discards
+  its unsaved edits (`MaterialEditingLibrary.h:184-186,786-789`). A dirty tab prompts
+  Yes/No/Cancel and the call counts a cancelled close anyway
+  (`AssetEditorSubsystem.cpp:322-325`, `MaterialEditor.cpp:2416-2440`), so call it again and
+  require `0`, and refuse to run on a dirty package. Batch edits idempotently
+  with absolute coordinates, save (check the result), then verify after reload or export.
+- **`recompile_material` blocks and returns the errors** (`MaterialEditingLibrary.cpp:1298-1343`),
+  but only with a renderer; under `-nullrhi` it raises a script error instead.
+- **Never pass `""` as a pin name to recover from a failed connect**: it selects input 0 /
+  output 0. Use explicit pin names from `get_material_expression_input_names` /
+  `get_material_expression_output_names`.
+- **Create reroute usages with `create_named_reroute_usage`**, not `create_material_expression`.
+- **Check parameter names before `delete_unused_expressions`**: deleting the last expression
+  that defines a parameter name and type removes it, silently breaking instance overrides
+  (`Material.cpp:5541-5553`). Compare typed parameters on a uniquely named scratch duplicate,
+  and never delete a scratch path you did not create.
 
 ## Cross-references
 
@@ -251,6 +313,23 @@ Engine source (UE 5.9, `Engine/Source/Runtime/Engine/`):
   `SetScalarParameterValue`:31; `SetVectorParameterValue`:35.
 - `Classes/Components/PrimitiveComponent.h` — `SetMaterial`:1605;
   `CreateDynamicMaterialInstance`:1634.
+- `Public/Materials/MaterialExpressionScalarParameter.h` — `EMaterialScalarParameterControlType`:
+  `ControlType`/`Enumeration`:18-53 (enum dropdown for instances).
+- `Private/Materials/HLSLMaterialTranslator.cpp` — `If` compilation:6654-6705;
+  `IsMaterialPropertyUsed`:2789-2810 (WPO/PDO/displacement count as used unless the translated
+  output is its constant default, except that `Return Material Attributes` always counts as
+  used, `:2794-2798`; Displacement's default is `-1`, `:1748-1751`).
+- `Private/Materials/MaterialExpressions.cpp` — `UMaterialExpressionChannelMaskParameter::Compile`:8637-8651.
+- `Private/Materials/MaterialShared.cpp` — `r.Material.UseShaderCompilationParameters`:165-169,
+  `InitializeShaderLayoutParamsFromCompOutput`:6360-6365, `:6386-6394`.
+- `Private/Materials/MaterialInstance.cpp` — usage-flag merge of parent and overrides:2722-2729.
+- `Classes/Engine/RendererSettings.h` — `bAutomaticallySetMaterialUsageInEditorDefault`:1389-1393.
+- `Public/Materials/Material.h` — `bAutomaticallySetUsageInEditor`:944.
+- Editor module sources (`Engine/Source/Editor/`): `MaterialEditor/Public/MaterialEditingLibrary.h`
+  (`HasMaterialUsageOverride`/`SetMaterialUsageOverride`:289-300, `RecompileMaterial`:357, named
+  reroutes:900-957) and `MaterialEditor/Private/MaterialEditingLibrary.cpp` (`SetBaseMaterialUsage`:1095,
+  usage overrides:1113-1168); `UnrealEd/Private/Factories/EditorFactories.cpp`
+  (`r.Material.DefaultAutoMaterialUsage`:298, `UMaterialFactoryNew`:532, `UUIMaterialFactoryNew`:597-606).
 
 Official docs (UE 5.8):
 - Materials overview —
@@ -272,8 +351,18 @@ Deep-dive references in this skill:
 - [references/material-instances-and-parameters.md](references/material-instances-and-parameters.md) —
   parameter types, MIC vs MID in detail, C++ worked example, index-cache API.
 - [references/material-graph-and-domains.md](references/material-graph-and-domains.md) —
-  PBR inputs, material functions, static switches, material attributes, custom HLSL,
+  PBR inputs, material functions, static switches and their cheaper alternatives (`If`,
+  scalar `Enumeration`, `ChannelMaskParameter`), material attributes, custom HLSL,
   Substrate overview.
 - [references/material-cpp-and-collections.md](references/material-cpp-and-collections.md) —
   full C++ API reference: `UKismetMaterialLibrary`, `CopyScalarAndVectorParameters`,
   MID gotchas, collection constraints.
+- [references/editor-python-graph-editing.md](references/editor-python-graph-editing.md) —
+  `MaterialEditingLibrary` graph edits from Python: open-editor preview-copy hazard,
+  `recompile_material`, named reroutes, pin-name and index-alignment rules, orphan-parameter
+  guard before `delete_unused_expressions`.
+
+Shader-permutation and Python graph-editing rules adapted from
+[@SpankySully, *unreal-skills*](https://github.com/spankysully/unreal-skills), licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Rewritten and re-checked against
+UE 5.9 source; where the source repo and UE 5.9 differ, the engine source wins.

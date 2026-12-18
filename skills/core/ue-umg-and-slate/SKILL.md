@@ -312,6 +312,31 @@ Core Slate types:
 
 For game UI, stay in UMG/CommonUI — Slate skips `UPROPERTY`/GC and needs more boilerplate.
 
+## UI materials and Slate shader permutations
+
+A material drawn by a widget (for example an Image brush) should use the **User
+Interface** domain (`MD_UI`). Author it from the Content Browser with **Create UI Material**
+(`UUIMaterialFactoryNew`): it sets `MD_UI`, turns off `bAutomaticallySetUsageInEditor` and turns
+off `Used With Static Mesh` (`MATUSAGE_StaticMesh`) at creation (`EditorFactories.cpp:597-606`).
+For an existing material, turn `Used With Static Mesh` off yourself unless it is also applied to
+static meshes; each leftover usage flag compiles extra shaders, and child instances inherit it
+unless they override it (`ue-materials-and-shaders`, "Usage flags").
+
+`slate.MaterialShaderMode` (Project Settings > Rendering > Optimizations > Slate Material
+Shader Mode; read-only cvar, restart required, affects which shaders a cook compiles) trades UI
+GPU speed for shader and PSO count (`SlateRHIRenderingPolicy.cpp:57-64`,
+`RendererSettings.h:310-318`):
+
+| Value | Mode | Effect |
+|---|---|---|
+| `0` | Static (default) | Fully specialised shaders per Slate material: most shaders and PSOs, best GPU performance. |
+| `1` | Hybrid | Static for the Default shader type, dynamic branches for the rest: balances performance and shader count. |
+| `2` | Dynamic | Dynamic-branch shaders only: fewest shaders, some GPU overhead. |
+
+`slate.Mobile.MaterialShaderMode` overrides it for the mobile renderer (`-1` = no override).
+Treat a change from `0` as a trial: recook, check the UI renders correctly on each target and
+measure GPU cost against the shader-count saving.
+
 ## Gotchas
 
 - **`BindWidget` name mismatch** — the C++ variable name must match the Blueprint widget name
@@ -320,6 +345,9 @@ For game UI, stay in UMG/CommonUI — Slate skips `UPROPERTY`/GC and needs more 
 - **Widget not in a `UPROPERTY`** — the GC destroys it even if still displayed; always hold
   in a `UPROPERTY()` member.
 - **`RemoveFromViewport` deprecated** (5.1+) — use `RemoveFromParent()`.
+- **UI material left with `Used With Static Mesh` on** — a material made as an ordinary
+  Material (not via **Create UI Material**) keeps the flag and compiles static-mesh shaders the UI
+  never draws. Untick it unless the material is also used on static meshes.
 - **Per-frame property bindings** across many widgets → significant CPU cost; push updates
   from gameplay instead.
 - **Canvas Panels nested inside reusable widgets** — each canvas child gets its own layer
@@ -393,6 +421,12 @@ Engine source (UE 5.9, under `Engine/Source/`):
   `GetChildren`:903, `OnPaint`:1773.
 - `Runtime/SlateCore/Public/Widgets/SCompoundWidget.h` — `SCompoundWidget`:22, `ChildSlot`:114.
 - `Runtime/SlateCore/Public/Widgets/DeclarativeSyntaxSupport.h` — `SNew`:38, `SAssignNew`:42.
+- `Runtime/SlateRHIRenderer/Private/SlateRHIRenderingPolicy.cpp` — `slate.MaterialShaderMode`:57-64
+  (`0` Static, `1` Hybrid, `2` Dynamic), `slate.Mobile.MaterialShaderMode`:66-72.
+- `Runtime/Engine/Classes/Engine/RendererSettings.h` — `ESlateMaterialShaderMode`:310-318,
+  `SlateMaterialShaderMode` setting:1486-1492.
+- `Editor/UnrealEd/Private/Factories/EditorFactories.cpp` — `UUIMaterialFactoryNew::FactoryCreateNew`:597-606
+  (**Create UI Material**: `MD_UI`, automatic usage off, `Used With Static Mesh` off).
 - `Runtime/SlateCore/Public/Fonts/FontMeasure.h` — `FSlateFontMeasure::Measure` (no
   letter-spacing term; `Private/Fonts/FontMeasure.cpp` never reads it).
 - `Runtime/SlateCore/Public/Fonts/SlateFontInfo.h` — `FSlateFontInfo::LetterSpacing` (1/1000 em).
@@ -424,6 +458,13 @@ Official docs (UE 5.8, verified):
   <https://dev.epicgames.com/documentation/en-us/unreal-engine/invalidation-in-slate-and-umg-for-unreal-engine>
 - UMG Safe Zones —
   <https://dev.epicgames.com/documentation/unreal-engine/umg-safe-zones-in-unreal-engine>
+
+Shader-permutation guidance for UI materials adapted from
+[@SpankySully, *unreal-skills*](https://github.com/spankysully/unreal-skills)
+(`shader-permutation-reduction.md`), licensed
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Rewritten and re-checked against
+UE 5.9 source, which corrects the source repo's `slate.MaterialShaderMode` values (`1` is Hybrid,
+`2` is Dynamic).
 
 Deep-dive references in this skill:
 - [references/userwidget-and-binding.md](references/userwidget-and-binding.md) — full

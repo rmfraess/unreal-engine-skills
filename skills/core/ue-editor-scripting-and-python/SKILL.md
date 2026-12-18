@@ -336,6 +336,14 @@ Source: `Runtime/CoreUObject/Public/UObject/ObjectMacros.h:1286`.
   obj.set_editor_property(n, arr)` changes the object in memory but not its dirty flag, and
   the default save writes nothing while returning `True` (5.9.0). Set a new list.
 
+- **Python edits to a material that is open in the Material Editor** — `MaterialEditingLibrary`
+  changes the asset while the open tab edits a preview copy, so saving from the tab overwrites
+  the script and `refresh_material_editor` discards the tab's unsaved edits. Close the tab first
+  with `AssetEditorSubsystem.close_all_editors_for_asset(mat)` (a dirty tab can be cancelled yet is
+  still counted: call it again and require `0`), then save and verify after reload.
+  Pin-name, named-reroute and orphan-parameter rules:
+  `ue-materials-and-shaders` [references/editor-python-graph-editing.md](../ue-materials-and-shaders/references/editor-python-graph-editing.md).
+
 ## References & source material
 
 Engine source (UE 5.9):
@@ -397,4 +405,6 @@ Deep-dive references in this skill:
   slow tasks and timeouts, helper modules, a headless second editor.
 
 Related skills: `ue-pie-python` (Python against a running PIE game), `ue-subsystems`,
-`ue-plugins-and-modules`, `ue-asset-management`.
+`ue-plugins-and-modules`, `ue-asset-management`, and `ue-materials-and-shaders` (editing material
+graphs through `MaterialEditingLibrary`; see
+[its Python graph-editing reference](../ue-materials-and-shaders/references/editor-python-graph-editing.md)).
