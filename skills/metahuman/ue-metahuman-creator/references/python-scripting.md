@@ -254,9 +254,14 @@ unreal.get_editor_subsystem(unreal.EditorActorSubsystem).spawn_actor_from_class(
 - A logged-in Epic account is required in the editor session running the script. There is no
   Python API to log in; `test_cloud_requests.py` simply assumes it.
 - Texture synthesis (skin preview) and the presets/wardrobe library need the optional
-  content; `FMetaHumanCharacterEditorModule::IsOptionalMetaHumanContentInstalled` is not
-  exposed to Python — check for the folder
-  `<Engine>/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional/TextureSynthesis` yourself.
+  content. With the `MetaHumanGenerator` plugin enabled, ask
+  `unreal.MetaHumanGeneratorSubsystemWrapper.is_optional_content_installed()`. Without it, check under
+  `<Engine>/Plugins/MetaHuman/MetaHumanCharacter/Content/Optional` that `TextureSynthesis` contains
+  `*.ar` files (search recursively) and `BodyTextures` contains `*.uasset` files directly inside it.
+- Without that content, do not edit skin. Changing the body texture index, or moving skin `u` across
+  0.5, loads an optional body texture and stops the editor at `check(BodyTexture)` if it is missing (read
+  from source, not reproduced: `MetaHumanCharacterEditorSubsystem.cpp`:4731,
+  `MetaHumanCharacterBodyTextureUtils.cpp`:109 and 206).
 - `build_meta_human` is synchronous from Python's point of view and writes many packages;
   save with `unreal.EditorAssetLibrary.save_directory("/Game/MetaHumans")` or
   `save_loaded_asset(character)`.
@@ -285,7 +290,7 @@ directly; then `set_body_constraints` + `commit_body_state` and a native
 `commit_eyes_settings`). Its docstrings carry useful calibration examples: pale skin
 `[0.10, 0.45]`, medium neutral `[0.50, 0.45]`, very dark warm `[0.93, 0.75]`; light blue eyes
 `(0.1, 0.9)`, dark brown `(0.9, 0.1)`; athletic woman `masculine_feminine=0.80, fat=0.25,
-muscularity=0.70, height_cm=169`.
+muscularity=0.70, height_cm=168`.
 
 ---
 
