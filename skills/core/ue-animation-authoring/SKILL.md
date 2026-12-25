@@ -126,6 +126,13 @@ FTransform HandBind  = UAnimPoseExtensions::GetRefBonePose(Pose, TEXT("hand_r"),
   is wrong (a rolled wrist reads as palm-up from the camera the palm happens to face).
   Cheap geometric checks: are the knuckles level for a flat hand; does the triangle normal
   of three joints match the intended plane.
+- `FAnimPoseEvaluationOptions` defaults to Raw, which skips compression. For
+  contact-critical bones, such as fingers on a prop, evaluate again with
+  `EAnimDataEvalType::Compressed`. The editor can fall back to raw data when raw
+  evaluation is available and compressed data is invalid, raw evaluation is forced or the
+  skeleton's virtual bones have changed
+  (`UAnimSequence::ShouldUseRawDataForPoseExtraction_Lockless`). A result identical to Raw
+  does not prove the compressed clip was tested.
 - Pose evaluation runs the **sequence only** — no post-process AnimBP, no Control Rig, no
   procedural correctives. On rigs whose final look depends on those (MetaHuman twist and
   corrective bones, head-IK driven by curves), a pose check can pass while the in-game
