@@ -108,7 +108,9 @@ merged or instanced into a proxy:
 | Merged mesh | Single baked static mesh | varied geometry, city blocks |
 | Instanced static meshes (ISM) | ISM component set | repeated meshes, foliage |
 | Simplified mesh | Lower-poly version | organic shapes, terrain detail |
+| Approximated mesh | One voxel-remeshed mesh with a baked material (optional Nanite) | dense, closed groups such as distant buildings |
 | Custom | `UHLODBuilder` subclass | project-specific pipelines |
+| Custom HLOD Actor | Hand-placed `AWorldPartitionCustomHLOD` actors, no generated mesh; shown when actors of the **Linked Layer** unload | artist-made distant stand-ins |
 
 HLOD proxies live in the *always-loaded* part of the world and are swapped out by the
 actual actors when the corresponding cell activates.

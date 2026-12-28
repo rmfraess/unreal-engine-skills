@@ -17,8 +17,12 @@ At build time, Nanite analyzes each mesh and produces a hierarchical cluster tre
 3. **Pages** — clusters are packed into streaming pages. Root pages reside in memory at
    all times (`FResources::RootData`, `NaniteResources.h`:459); the remainder are streamed
    on demand from the `StreamablePages` bulk store (`:460`).
-4. **Imposter** — a billboard fallback used for very distant instances when even the
-   coarsest cluster is too expensive.
+4. **Voxels** (optional, for foliage): with `r.Nanite.Foliage=1` or `r.Nanite.AllowVoxels=1`
+   (both read-only, set at startup) and Nanite **Shape Preservation** set to **Voxelize**, the
+   build turns coarser clusters into voxel bricks where that gives less error than triangles.
+   Enable **Used with Voxels** on the material, or distant instances draw black or in the
+   default material. UE 5.9 has no Nanite imposter path (checked in its source: no imposter
+   atlas or `r.Nanite.ImposterMaxPixels`).
 
 `Nanite::FResources` (`NaniteResources.h`:456) is the runtime handle:
 
