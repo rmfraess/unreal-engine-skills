@@ -154,7 +154,11 @@ On `UStaticMeshComponent` (`StaticMeshComponent.h`):
   artifacts near the deformation apex.
 - **Foliage Nanite**: uses voxelization and WPO animation. Foliage with small WPO offsets
   is fine without `MaxEdgeLengthFactor`; large-scale wind requires it.
-- **Nanite tessellation**: experimental in 5.5–5.6, production-track in 5.7;
-  `r.Nanite.Tessellation` defaults to 1 (on) in 5.8.
+- **Nanite tessellation and static displacement**: both still marked experimental in Epic's
+  5.9 docs, although `r.Nanite.Tessellation` defaults to 1 (on) since 5.8.
+- **Cracks**: Epic's docs say runtime tessellation has no crack-free solution, so hard-edge
+  normals and UV seams open up. Static displacement passes `bCrackFree = true`
+  (`NaniteDisplace.cpp:212`), which averages vertices that share a position; check corners for
+  softened or stretched relief.
 - **`UE_DEPRECATED(5.7)` on `UStaticMesh::NaniteSettings`** direct field access: always
   use `GetNaniteSettings()`/`SetNaniteSettings()`.

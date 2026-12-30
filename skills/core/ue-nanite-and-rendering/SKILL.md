@@ -293,8 +293,10 @@ hardcode `GConsoleManager->FindTConsoleVariableDataFloat` calls in game logic.
   animation LODs (not geometry LODs).
 - **Nanite spline meshes** work in 5.8 by default; set `MaxEdgeLengthFactor` for road/rail
   splines with significant curvature.
-- **Nanite tessellation** (runtime programmable displacement) is experimental/beta in 5.5–5.6
-  and production-track in 5.7; in 5.8 `r.Nanite.Tessellation` defaults to 1 (on).
+- **Nanite tessellation** (runtime programmable displacement) defaults to on
+  (`r.Nanite.Tessellation` 1) since 5.8, but Epic's 5.9 docs still call it and static
+  displacement experimental. Runtime tessellation cracks at hard edges and UV seams; static
+  displacement is built crack-free. See [references/nanite.md](references/nanite.md).
 - `UStaticMesh::NaniteSettings` direct-access is `UE_DEPRECATED(5.7)` — use accessors.
 - `TSR` is `EAntiAliasingMethod::AAM_TSR` in `EAntiAliasingMethod` enum (5.8); earlier
   builds spelled it `TemporalSuperResolution`.
