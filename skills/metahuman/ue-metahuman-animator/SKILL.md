@@ -31,6 +31,14 @@ cooked game. Ingest lives in the **Capture Manager** plugins
 - Diagnosing "Process" being greyed out, `StartPipeline` returning `Disabled`, missing
   curves on export, or depth/frame-rate/timecode mismatches.
 
+## Check for a project pipeline first
+
+Before writing a solve script for a speaking face, look for the project's own capture tool and
+follow its README (in the Unreal project, or a sibling test project: `Tools/face_capture/README.md`).
+It covers the source clip and its prompt, the clip check, the solve, optional strengthening and
+filming in a scene. The performance may be a generated video or a filmed person: both are
+`MonoFootage` (section C). Without such a tool, use the workflow below.
+
 ## Mental model
 
 ```
